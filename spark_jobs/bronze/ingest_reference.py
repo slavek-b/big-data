@@ -1,25 +1,36 @@
-"""Bronze ingestion skeleton for `projects` and `survey_questions` (full-load reference datasets).
-
-TODO (Student Deliverable):
-1. Ingest `<landing_root>/projects/projects.csv` (header=True, explicit schema:
-   `project_id`, `client_id`, `budget_eur`, `status`).
-2. Ingest `<landing_root>/survey_questions/survey_questions.json` (multiline JSON array
-   of 10 question definitions: `question_id`, `dimension`, `scale_min`, `scale_max`,
-   `prompt_text`).
-3. Append standardized Bronze metadata (`_batch_date`, `_ingested_at`, `_source_file`).
-4. Write idempotently to `<lakehouse_root>/bronze/projects` and
-   `<lakehouse_root>/bronze/survey_questions` (Delta Lake).
-
-Reference: `docs/STUDENT_ASSIGNMENT.md` (Sections 3.1, 3.3, 4.2.A) and `docs/SANITY_CHECKS.md`.
-"""
+"""Bronze ingestion for full-load reference datasets `projects` and `survey_questions`."""
 
 from __future__ import annotations
 
 import argparse
 
 from pyspark.sql import SparkSession
+from pyspark.sql.types import LongType, StringType, StructField, StructType
 
+from spark_jobs.common.bronze_io import (
+    CSV_OPTIONS,
+    JSON_ARRAY_OPTIONS,
+    ingest_full_load,
+    string_schema,
+    with_corrupt_record,
+)
 from spark_jobs.common.spark_session import get_spark_session
+
+PROJECTS_RAW_SCHEMA = with_corrupt_record(
+    string_schema("project_id", "client_id", "budget_eur", "status")
+)
+
+SURVEY_QUESTIONS_RAW_SCHEMA = with_corrupt_record(
+    StructType(
+        [
+            StructField("question_id", StringType(), True),
+            StructField("dimension", StringType(), True),
+            StructField("scale_min", LongType(), True),
+            StructField("scale_max", LongType(), True),
+            StructField("prompt_text", StringType(), True),
+        ]
+    )
+)
 
 
 def run(
@@ -27,11 +38,29 @@ def run(
     batch_date: str,
     landing_root: str | None = None,
     lakehouse_root: str | None = None,
-) -> None:
-    """TODO: Implement Bronze ingestion for `projects` and `survey_questions`."""
-    raise NotImplementedError(
-        "TODO: Implement Bronze ingestion for projects & survey_questions (see ingest_clients.py)."
-    )
+) -> dict[str, int]:
+    """Ingest `projects.csv` and `survey_questions.json` into Bronze Delta."""
+    common = dict(batch_date=batch_date, landing_root=landing_root, lakehouse_root=lakehouse_root)
+    return {
+        "projects": ingest_full_load(
+            spark,
+            dataset="projects",
+            file_name="projects.csv",
+            fmt="csv",
+            schema=PROJECTS_RAW_SCHEMA,
+            options=CSV_OPTIONS,
+            **common,
+        ),
+        "survey_questions": ingest_full_load(
+            spark,
+            dataset="survey_questions",
+            file_name="survey_questions.json",
+            fmt="json",
+            schema=SURVEY_QUESTIONS_RAW_SCHEMA,
+            options=JSON_ARRAY_OPTIONS,
+            **common,
+        ),
+    }
 
 
 def parse_args() -> argparse.Namespace:
@@ -46,6 +75,6 @@ if __name__ == "__main__":
     args = parse_args()
     spark = get_spark_session("bronze-ingest-reference")
     try:
-        run(spark, args.batch_date, args.landing_root, args.lakehouse_root)
+        print(run(spark, args.batch_date, args.landing_root, args.lakehouse_root))
     finally:
         spark.stop()
