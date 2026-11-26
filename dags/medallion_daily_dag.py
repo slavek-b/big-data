@@ -1,7 +1,7 @@
-"""Parameterized daily Medallion Lakehouse DAG skeleton.
+"""Parameterized daily Medallion Lakehouse DAG.
 
-Reference pipeline (`clients` Bronze -> Silver) is wired end-to-end.
-Remaining domain tasks, DQ gates, Gold marts, and reporting refresh are
+Bronze ingestion (all 10 datasets) and the reference `clients` Silver task are wired.
+Remaining Silver transforms, DQ gates, Gold marts, and reporting refresh are still
 scaffolded as `EmptyOperator` TODO placeholders matching the dependency graph
 in `docs/STUDENT_ASSIGNMENT.md` (Section 4.4).
 """
@@ -18,6 +18,11 @@ from airflow.utils.task_group import TaskGroup
 
 logger = logging.getLogger(__name__)
 
+SPARK_SUBMIT = (
+    'spark-submit --master "${SPARK_MASTER_URL:-spark://spark-master:7077}" '
+    "/opt/workspace/spark_jobs"
+)
+
 
 def _on_task_failure(context: dict) -> None:
     """Log structured failure context for Airflow task alerts/troubleshooting."""
@@ -33,6 +38,14 @@ def _on_task_failure(context: dict) -> None:
     )
 
 
+def spark_task(task_id: str, script: str, with_run_id: bool = False) -> BashOperator:
+    """BashOperator running a PySpark job for the DAG's logical date (`{{ ds }}`)."""
+    command = f'{SPARK_SUBMIT}/{script} --batch-date "{{{{ ds }}}}"'
+    if with_run_id:
+        command += ' --run-id "{{ run_id }}"'
+    return BashOperator(task_id=task_id, bash_command=command)
+
+
 DEFAULT_ARGS = {
     "owner": "data-engineering",
     "depends_on_past": False,
@@ -45,7 +58,7 @@ DEFAULT_ARGS = {
 
 with DAG(
     dag_id="medallion_daily_pipeline",
-    description="Parameterized daily Medallion Lakehouse pipeline (starter scaffold)",
+    description="Parameterized daily Medallion Lakehouse pipeline",
     default_args=DEFAULT_ARGS,
     schedule="@daily",
     start_date=datetime(2026, 1, 1),
@@ -65,31 +78,19 @@ with DAG(
     )
 
     with TaskGroup(group_id="bronze_ingest") as bronze_ingest:
-        ingest_clients = BashOperator(
-            task_id="ingest_clients",
-            bash_command=(
-                'spark-submit --master "${SPARK_MASTER_URL:-spark://spark-master:7077}" '
-                '/opt/workspace/spark_jobs/bronze/ingest_clients.py --batch-date "{{ ds }}"'
-            ),
-        )
-        # TODO: Replace these placeholders with BashOperator / SparkSubmitOperator tasks.
-        ingest_reference_todo = EmptyOperator(task_id="ingest_reference_todo")
-        ingest_hr_todo = EmptyOperator(task_id="ingest_hr_todo")
-        ingest_finance_todo = EmptyOperator(task_id="ingest_finance_todo")
-        ingest_crm_surveys_todo = EmptyOperator(task_id="ingest_crm_surveys_todo")
+        ingest_clients = spark_task("ingest_clients", "bronze/ingest_clients.py")
+        ingest_reference = spark_task("ingest_reference", "bronze/ingest_reference.py")
+        ingest_hr = spark_task("ingest_hr", "bronze/ingest_hr.py")
+        ingest_finance = spark_task("ingest_finance", "bronze/ingest_finance.py")
+        ingest_crm_surveys = spark_task("ingest_crm_surveys", "bronze/ingest_crm_surveys.py")
 
     # TODO: Wire Bronze DQ gate validating mandatory daily partitions & row counts.
     dq_bronze_gate = EmptyOperator(task_id="dq_bronze_gate")
 
     with TaskGroup(group_id="silver_transform") as silver_transform:
         # Dimensions & FX rates
-        transform_clients = BashOperator(
-            task_id="transform_clients",
-            bash_command=(
-                'spark-submit --master "${SPARK_MASTER_URL:-spark://spark-master:7077}" '
-                "/opt/workspace/spark_jobs/silver/transform_clients.py "
-                '--batch-date "{{ ds }}" --run-id "{{ run_id }}"'
-            ),
+        transform_clients = spark_task(
+            "transform_clients", "silver/transform_clients.py", with_run_id=True
         )
         # TODO: Replace placeholders with actual Silver PySpark tasks.
         transform_employees_scd2_todo = EmptyOperator(task_id="transform_employees_scd2_todo")
