@@ -65,10 +65,20 @@ def test_reference_full_load_is_idempotent(spark, tmp_path: Path) -> None:
         "PRJ_0002,CLI_0003,2500.5,Planned\n",
     )
     questions = [
-        {"question_id": "Q01", "dimension": "enps", "scale_min": 0, "scale_max": 10,
-         "prompt_text": "Recommend?"},
-        {"question_id": "Q02", "dimension": "work_life_balance", "scale_min": 1,
-         "scale_max": 5, "prompt_text": "Balance?"},
+        {
+            "question_id": "Q01",
+            "dimension": "enps",
+            "scale_min": 0,
+            "scale_max": 10,
+            "prompt_text": "Recommend?",
+        },
+        {
+            "question_id": "Q02",
+            "dimension": "work_life_balance",
+            "scale_min": 1,
+            "scale_max": 5,
+            "prompt_text": "Balance?",
+        },
     ]
     _write(landing / "survey_questions" / "survey_questions.json", json.dumps(questions, indent=2))
 
@@ -91,14 +101,21 @@ def test_hr_rerun_replaces_only_target_batch_date(spark, tmp_path: Path) -> None
             f"EMP_{i:04d},Name {i},Data,Engineer,Mid,50.0,2024-01-01,,Remote,5.0,,true,,,{day}"
             for i in range(1, n + 1)
         ]
-        _write(_daily(landing, "employees", day, "csv"), "\n".join([EMPLOYEES_HEADER, *rows]) + "\n")
+        _write(
+            _daily(landing, "employees", day, "csv"), "\n".join([EMPLOYEES_HEADER, *rows]) + "\n"
+        )
         _write_timesheets(
             spark,
             landing,
             day,
             [
-                (f"TS-{day}-{i}", f"EMP_{i:04d}", None if i == 1 else "PRJ_0001",
-                 date.fromisoformat(day), 8.0)
+                (
+                    f"TS-{day}-{i}",
+                    f"EMP_{i:04d}",
+                    None if i == 1 else "PRJ_0001",
+                    date.fromisoformat(day),
+                    8.0,
+                )
                 for i in range(1, n + 1)
             ],
         )
@@ -122,10 +139,24 @@ def test_hr_rerun_replaces_only_target_batch_date(spark, tmp_path: Path) -> None
 
 def _write_finance_day(landing: Path, day: str, with_fx: bool) -> None:
     invoices = [
-        {"inv_id": f"INV-{day}-1", "client_id": "CLI_0002", "project_id": "PRJ_0001",
-         "amount": 100.0, "currency": "EUR", "issued_at": "03.01.2026", "paid_at": None},
-        {"inv_id": f"INV-{day}-2", "client_id": "CLI_0002", "project_id": "PRJ_ORPHAN_1",
-         "amount": -50.0, "currency": "USD", "issued_at": day, "paid_at": "2026-01-10"},
+        {
+            "inv_id": f"INV-{day}-1",
+            "client_id": "CLI_0002",
+            "project_id": "PRJ_0001",
+            "amount": 100.0,
+            "currency": "EUR",
+            "issued_at": "03.01.2026",
+            "paid_at": None,
+        },
+        {
+            "inv_id": f"INV-{day}-2",
+            "client_id": "CLI_0002",
+            "project_id": "PRJ_ORPHAN_1",
+            "amount": -50.0,
+            "currency": "USD",
+            "issued_at": day,
+            "paid_at": "2026-01-10",
+        },
     ]
     _write(_daily(landing, "invoices", day, "jsonl"), _jsonl(invoices))
     _write(
@@ -149,7 +180,9 @@ def test_finance_skips_weekend_fx_and_keeps_raw_strings(spark, tmp_path: Path) -
     _write_finance_day(landing, saturday, with_fx=False)
 
     assert ingest_finance.run(spark, friday, str(landing), str(lakehouse)) == {
-        "fx_rates": 2, "invoices": 2, "expenses": 2,
+        "fx_rates": 2,
+        "invoices": 2,
+        "expenses": 2,
     }
     for _ in range(2):
         counts = ingest_finance.run(spark, saturday, str(landing), str(lakehouse))
@@ -172,32 +205,53 @@ def test_crm_payload_and_survey_answers_kept_as_raw_json(spark, tmp_path: Path) 
     no_survey_day, wave_day = "2026-01-01", "2026-01-09"
     for day in (no_survey_day, wave_day):
         events = [
-            {"event_id": f"EVT-{day}-1", "client_id": "VIP_CORP_001", "event_type": "api_call",
-             "timestamp": f"{day}T00:01:00Z",
-             "payload": {"endpoint": "/v1/metrics", "status_code": 200, "latency_ms": 123}},
-            {"event_id": f"EVT-{day}-2", "client_id": "CLI_0002",
-             "event_type": "support_ticket", "timestamp": f"{day}T00:02:00Z",
-             "payload": {"ticket_id": "TCK-1", "severity": "critical"}},
+            {
+                "event_id": f"EVT-{day}-1",
+                "client_id": "VIP_CORP_001",
+                "event_type": "api_call",
+                "timestamp": f"{day}T00:01:00Z",
+                "payload": {"endpoint": "/v1/metrics", "status_code": 200, "latency_ms": 123},
+            },
+            {
+                "event_id": f"EVT-{day}-2",
+                "client_id": "CLI_0002",
+                "event_type": "support_ticket",
+                "timestamp": f"{day}T00:02:00Z",
+                "payload": {"ticket_id": "TCK-1", "severity": "critical"},
+            },
         ]
         _write(_daily(landing, "crm_events", day, "jsonl"), _jsonl(events))
 
     survey = {
-        "survey_id": "SRV-1", "emp_id": "EMP_0001", "submitted_at": f"{wave_day}T08:00:00Z",
-        "enps_score": 11, "overall_comment": "ok",
+        "survey_id": "SRV-1",
+        "emp_id": "EMP_0001",
+        "submitted_at": f"{wave_day}T08:00:00Z",
+        "enps_score": 11,
+        "overall_comment": "ok",
         "answers": [
-            {"question_id": "Q01", "dimension": "enps", "numeric_score": 11,
-             "written_answer": None},
-            {"question_id": "Q02", "dimension": "work_life_balance", "numeric_score": 4,
-             "written_answer": "fine"},
+            {
+                "question_id": "Q01",
+                "dimension": "enps",
+                "numeric_score": 11,
+                "written_answer": None,
+            },
+            {
+                "question_id": "Q02",
+                "dimension": "work_life_balance",
+                "numeric_score": 4,
+                "written_answer": "fine",
+            },
         ],
     }
     _write(_daily(landing, "employee_surveys", wave_day, "jsonl"), _jsonl([survey, survey]))
 
     assert ingest_crm_surveys.run(spark, no_survey_day, str(landing), str(lakehouse)) == {
-        "crm_events": 2, "employee_surveys": 0,
+        "crm_events": 2,
+        "employee_surveys": 0,
     }
     assert ingest_crm_surveys.run(spark, wave_day, str(landing), str(lakehouse)) == {
-        "crm_events": 2, "employee_surveys": 2,
+        "crm_events": 2,
+        "employee_surveys": 2,
     }
 
     crm = _bronze(spark, lakehouse, "crm_events").filter(f"_batch_date = '{wave_day}'")
