@@ -100,3 +100,14 @@ def test_missing_weekday_rates_fail_the_hard_gate(spark, tmp_path) -> None:
 
     with pytest.raises(DQGateFailedError, match="non_empty_partition"):
         transform_fx_rates.run(spark, TUESDAY, root, run_id="test")
+
+
+def test_rerunning_an_older_batch_keeps_full_history(spark, tmp_path) -> None:
+    root = str(tmp_path / "lakehouse")
+    _write_bronze_fx(spark, root, FRIDAY, _rates(1.0))
+    _write_bronze_fx(spark, root, MONDAY, _rates(1.02))
+
+    transform_fx_rates.run(spark, MONDAY, root, run_id="latest")
+    transform_fx_rates.run(spark, FRIDAY, root, run_id="rerun-old-day")
+
+    assert _silver(spark, root).count() == 4 * 6  # spine still reaches Monday

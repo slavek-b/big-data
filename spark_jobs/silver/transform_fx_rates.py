@@ -111,7 +111,10 @@ def run(
     bronze_fx_path = silver_io.bronze_path(lakehouse_root, "fx_rates")
     if not silver_io.delta_exists(spark, bronze_fx_path):
         raise FileNotFoundError(f"Bronze table not found: {bronze_fx_path}")
-    bronze = silver_io.read_delta(spark, bronze_fx_path).where(F.col("_batch_date") <= batch_lit)
+    # All available Bronze history: re-running an older batch_date must never truncate the spine.
+    bronze = silver_io.read_delta(spark, bronze_fx_path)
+    latest_batch = bronze.agg(F.max("_batch_date")).first()[0]
+    end_date = max(date.fromisoformat(batch_date), latest_batch or date.min).isoformat()
 
     evaluated = evaluate_bronze_rates(bronze)
     valid_all, _ = silver_io.split_valid_quarantine(evaluated)
@@ -120,7 +123,9 @@ def run(
     )
 
     silver_path = silver_io.silver_path(lakehouse_root, SILVER_TABLE)
-    daily = build_daily_rates(spark, valid_all.where(F.col("rate_date") <= batch_lit), batch_date)
+    daily = build_daily_rates(
+        spark, valid_all.where(F.col("rate_date") <= F.lit(end_date).cast("date")), end_date
+    )
     silver_io.write_full_table(daily, silver_path)
     silver_io.write_batch_partition(
         quarantine_batch, silver_io.quarantine_path(lakehouse_root, QUARANTINE_TABLE), batch_date

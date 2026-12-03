@@ -144,3 +144,13 @@ def test_change_back_to_previous_value_creates_new_version(spark, tmp_path: Path
         for r in df.orderBy("version_number").collect()
     ]
     assert history == [(1, "Data", D1), (2, "Sales", D2), (3, "Data", D3)]
+
+
+def test_rerunning_an_older_batch_keeps_full_history(spark, tmp_path: Path) -> None:
+    root = str(tmp_path / "lakehouse")
+    _three_days(spark, root)
+    scd2.run(spark, D3, root, run_id="latest")
+    full_history = _versions(spark, root)
+
+    scd2.run(spark, D1, root, run_id="rerun-old-day")
+    assert _versions(spark, root) == full_history

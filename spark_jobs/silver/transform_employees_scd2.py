@@ -216,8 +216,8 @@ def run(
     bronze_emp_path = silver_io.bronze_path(lakehouse_root, "employees")
     if not silver_io.delta_exists(spark, bronze_emp_path):
         raise FileNotFoundError(f"Bronze table not found: {bronze_emp_path}")
-    bronze = silver_io.read_delta(spark, bronze_emp_path).where(F.col("_batch_date") <= batch_lit)
-
+    # All available Bronze snapshots: re-running an older batch_date keeps the full history.
+    bronze = silver_io.read_delta(spark, bronze_emp_path)
     evaluated = evaluate_snapshots(bronze)
     valid_all, _ = silver_io.split_valid_quarantine(evaluated)
     valid_batch, quarantine_batch = silver_io.split_valid_quarantine(
