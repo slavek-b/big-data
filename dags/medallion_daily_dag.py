@@ -93,7 +93,9 @@ with DAG(
             "transform_clients", "silver/transform_clients.py", with_run_id=True
         )
         # TODO: Replace placeholders with actual Silver PySpark tasks.
-        transform_employees_scd2_todo = EmptyOperator(task_id="transform_employees_scd2_todo")
+        transform_employees_scd2 = spark_task(
+            "transform_employees_scd2", "silver/transform_employees_scd2.py", with_run_id=True
+        )
         transform_fx_rates = spark_task(
             "transform_fx_rates", "silver/transform_fx_rates.py", with_run_id=True
         )
@@ -106,7 +108,7 @@ with DAG(
         transform_crm_events_todo = EmptyOperator(task_id="transform_crm_events_todo")
         transform_surveys_todo = EmptyOperator(task_id="transform_surveys_todo")
 
-        transform_employees_scd2_todo >> transform_timesheets_todo
+        transform_employees_scd2 >> transform_timesheets_todo
         transform_fx_rates >> transform_invoices_expenses_todo
         transform_reference >> [transform_invoices_expenses_todo, transform_surveys_todo]
         transform_clients >> transform_crm_events_todo
