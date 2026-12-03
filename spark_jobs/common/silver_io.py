@@ -120,6 +120,28 @@ def deduplicate(df: DataFrame, key_columns: Sequence[str], order_by: Sequence[Co
     return df.withColumn("_rn", F.row_number().over(window)).filter("_rn = 1").drop("_rn")
 
 
+def flag_duplicates(
+    df: DataFrame,
+    key_columns: Sequence[str],
+    order_by: Sequence[Column],
+    reason: str,
+) -> DataFrame:
+    """Keep the best row per key; add `reason` to `dq_reasons` of all other rows (-> quarantine).
+
+    Ranking is deterministic: rows without dq_reasons win first, then `order_by` decides.
+    Must be called AFTER `with_dq_reasons`.
+    """
+    window = Window.partitionBy(*key_columns).orderBy(F.size(DQ_REASONS_COL).asc(), *order_by)
+    ranked = df.withColumn("_dup_rank", F.row_number().over(window))
+    return ranked.withColumn(
+        DQ_REASONS_COL,
+        F.when(
+            F.col("_dup_rank") > 1,
+            F.array_union(F.col(DQ_REASONS_COL), F.array(F.lit(reason))),
+        ).otherwise(F.col(DQ_REASONS_COL)),
+    ).drop("_dup_rank")
+
+
 # --------------------------------------------------------------------------- writing
 def write_batch_partition(df: DataFrame, path: str, batch_date: str) -> None:
     """Idempotently replace one `_batch_date` partition (an empty df clears the partition)."""
