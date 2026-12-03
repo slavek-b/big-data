@@ -128,6 +128,7 @@ inside a single daily batch is sufficient.
 | Dataset | Business Key | Tie-Breaker Ordering Rule | Rationale |
 | :--- | :--- | :--- | :--- |
 | `timesheets` | `ts_id` | `size(dq_reasons) ASC, hours ASC NULLS LAST, project_id ASC NULLS LAST, _source_file` | Valid rows win, so a duplicate with `hours <= 0` / `> 24` never beats a valid copy. For near-duplicates (1,700 groups where only `hours` differs) the lowest hours are kept (conservative labour cost, same rule as expenses). Superseded rows are kept in `silver_quarantine/timesheets` as `duplicate_ts_id`. |
+| `expenses` | `exp_id` | `size(dq_reasons) ASC, amount ASC NULLS LAST, _source_file` | Valid rows win over invalid ones; for near-duplicates (only `amount` differs) the lowest amount is kept (conservative cost). Exact duplicates are identical, so any pick gives the same result. 639 superseded rows (14 days) are kept in `silver_quarantine/expenses` as `duplicate_exp_id`. |
 | `employee_surveys` | `survey_id` | `size(dq_reasons) ASC, submitted_at ASC NULLS LAST, _source_file` | All 41 duplicates in the 14-day slice are exact copies (identical answers, score and timestamp), so the earliest valid submission is kept; superseded copies go to `silver_quarantine/survey_responses` as `duplicate_survey_id`. Answers are additionally unique per `(survey_id, question_id)` (`duplicate_answer`). |
 | `invoices` | `inv_id` | `size(dq_reasons) ASC, issued_date ASC, _source_file` | Safety net only: no duplicate `inv_id` found in the data. |
 
@@ -137,30 +138,56 @@ inside a single daily batch is sufficient.
 
 `VIP_CORP_001` accounts for roughly **45%** of all `crm_events` rows, causing severe skew during distributed joins/aggregations against `silver_clients`.
 
-<!-- TODO: Document:
-1. Baseline skewed run behavior (what went wrong / long tail task durations).
-2. Skew mitigation technique implemented (e.g., Broadcast Join, Spark AQE skew join, or Key Salting — explain why and include Spark configs/salting factor).
-3. Before vs. After metrics from the Spark UI / Spark History Server (`http://localhost:18080`).
-4. Embed or link Spark UI screenshots saved under `docs/images/` (do not commit huge binaries if avoidable; keep compressed PNGs small).
--->
+**Setup:** `spark_jobs/silver/transform_crm_events.py --benchmark` joins **all Bronze CRM events
+(200 days, 601,497 rows)** with `silver_clients` (300 rows) once per strategy inside one Spark
+application (`silver-crm-events-benchmark`, History Server app `app-20261203123241-0053`),
+writing to the `noop` sink. Each run has its own job group `crm_skew_<strategy>`;
+`spark.sql.shuffle.partitions = 8`, 1 worker with 2 cores / 2 GB.
+
+1. **Baseline (skewed):** broadcast disabled (`spark.sql.autoBroadcastJoinThreshold=-1`) and AQE
+   disabled → sort-merge join. Spark hash-partitions on `client_id`, so every `VIP_CORP_001` row
+   lands in the same shuffle partition: one of 8 reduce tasks reads **310,869 of 601,797 rows
+   (52%)** — 7.8× the median task — and runs 2.6× longer (long-tail task).
+2. **Mitigation implemented (production default): Broadcast Hash Join.** `silver_clients` has only
+   300 rows, so `F.broadcast(clients)` ships it to every executor and the 600k events are never
+   shuffled; the skewed stage disappears entirely.
+   Two alternatives are implemented for comparison (`--skew-strategy`):
+   - **AQE skew join** — `spark.sql.adaptive.skewJoin.enabled=true`,
+     `skewedPartitionFactor=2`, `skewedPartitionThresholdInBytes=256KB`,
+     `advisoryPartitionSizeInBytes=256KB` → Spark splits the oversized partition at runtime
+     (8 → 14 balanced tasks).
+   - **Key salting** — hot key `VIP_CORP_001` gets `salt = pmod(xxhash64(event_id), 8)`, its
+     dimension row is replicated 8× (`explode(sequence(0, 7))`), join on `(client_id, _salt)`.
+3. Broadcast is the default because the dimension is tiny; AQE is the fallback for a large
+   dimension, salting is the manual technique when AQE is not available. All four strategies give
+   identical results (unit test `test_all_skew_strategies_give_identical_results_and_restore_conf`).
 
 ### Before vs. After Skew Mitigation Metrics
 
-| Metric | Unoptimized (Skewed Shuffle Join) | Optimized (Your Strategy) |
-| :--- | :---: | :---: |
-| **Strategy / Config** | Sort-Merge Join (default) | <!-- TODO --> |
-| **Stage Duration** | <!-- TODO --> | <!-- TODO --> |
-| **Max Task Duration vs. Median** | <!-- TODO --> | <!-- TODO --> |
-| **Max Shuffle Read Size per Task** | <!-- TODO --> | <!-- TODO --> |
-| **Spill (Memory / Disk)** | <!-- TODO --> | <!-- TODO --> |
+| Metric | Unoptimized (Skewed Shuffle Join) | Optimized: Broadcast (default) | AQE skew join | Key salting (8) |
+| :--- | :---: | :---: | :---: | :---: |
+| **Strategy / Config** | Sort-Merge Join, broadcast & AQE off | `F.broadcast(silver_clients)` | AQE `skewJoin.enabled` | salt hot key ×8 |
+| **Total benchmark time (join + noop write)** | 13.46 s | **9.81 s** (−27 %) | 10.47 s | 9.89 s |
+| **Join stage / shuffle** | stage 20, 8 tasks, 20.46 MB shuffled | stage 26, **no shuffle of events** | stage 35, 14 tasks | stage 42, 8 tasks |
+| **Max Task Duration vs. Median** | 228 ms vs 88 ms (**2.6×**) | 1,151 vs 1,142 ms (1.0×, scan + join) | 61 vs 40 ms (1.5×) | 216 vs 60 ms |
+| **Max Shuffle Read Records per Task vs. Median** | **310,869** vs 39,794 (**7.8×**) | 0 (no shuffle) | 52,987 vs 49,166 (1.08×) | 131,113 vs 78,170 (1.7×) |
+| **Max Shuffle Read Size per Task vs. Median** | **10.23 MB** vs 1.40 MB | 0 MB | 1.86 MB vs 1.62 MB | 4.71 MB vs 2.86 MB |
+| **Spill (Memory / Disk)** | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+
+Absolute differences are small because 600k rows is a small volume for Spark; the max/median
+ratio of the baseline is the skew signal and grows linearly with data volume.
 
 ### Spark UI Screenshots
 
-<!-- TODO: Add screenshots showing stage task summary / event timeline before and after optimization. -->
-- **Baseline (Skewed):** `<!-- TODO: add screenshot link -->`
-- **Optimized:** `<!-- TODO: add screenshot link -->`
+- **Baseline (Skewed), stage 20 – task summary:** ![Skewed sort-merge join](images/skew_none.png)
+- **Baseline – task event timeline (long-tail task):** ![Skewed timeline](images/skew_none_timeline.png)
+- **Baseline – physical plan (Exchange + SortMergeJoin):** ![Skewed plan](images/skew_none_plan.png)
+- **Optimized – Broadcast Hash Join (no shuffle of events):** ![Broadcast join](images/skew_broadcast.png)
+- **AQE skew join, stage 35:** ![AQE skew join](images/skew_aqe.png)
+- **Key salting, stage 42:** ![Salting](images/skew_salting.png)
 
 ---
+
 
 ## 6. Data Quality & Quarantine Architecture
 
@@ -204,7 +231,12 @@ all other rows go to Silver — a row is never in both. Bronze rows with a non-N
 | Silver | `silver_survey_answers` | `unique_survey_id_question_id` | `ERROR` | one answer per survey & question | Fail task |
 | Silver | `silver_survey_answers` | `score_within_scale` | `ERROR` | `scale_min <= numeric_score <= scale_max` in Silver | Fail task |
 | Silver | `silver_survey_answers` | `missing_written_comment_rate` | `WARN` | ≤ 2 % answers without a written comment | Log (`has_written_comment=false`, row kept) |
-| <!-- TODO --> | `silver_crm_events`, Gold | <!-- TODO --> | <!-- TODO --> | <!-- TODO --> | <!-- TODO --> |
+| Bronze | `crm_events` | `non_empty_partition` | `ERROR` | > 0 rows in the `batch_date` partition | Fail task |
+| Silver | `silver_crm_events` | `unique_event_id` | `ERROR` | `event_id` unique across the table | Fail task |
+| Silver | `silver_crm_events` | `enriched_tier_and_timestamp` | `ERROR` | no NULL `client_tier` / `event_ts` after the join | Fail task |
+| Silver | `silver_crm_events` | `unknown_client_id_rate` | `WARN` | 0 events for clients missing in `silver_clients` | Log; rows quarantined |
+| Silver | `silver_crm_events` | `vip_corp_001_event_share` | `WARN` | VIP share ≤ 60 % (observed ≈ 45 %) — skew monitoring metric | Log |
+| <!-- TODO --> | Gold | <!-- TODO --> | <!-- TODO --> | <!-- TODO --> | <!-- TODO --> |
 
 **Threshold justification:** 8 % quarantine ratio comes from the assignment; 2 % orphan rate is
 about 2× the observed rate (43 / 4,445 ≈ 0.97 %); 10 % duplicate rate is slightly above the
