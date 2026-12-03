@@ -103,16 +103,22 @@ with DAG(
             "transform_reference", "silver/transform_reference.py", with_run_id=True
         )
         # Facts & Surveys (depend on conformed dimensions / FX rates)
-        transform_timesheets_todo = EmptyOperator(task_id="transform_timesheets_todo")
+        transform_timesheets = spark_task(
+            "transform_timesheets", "silver/transform_timesheets.py", with_run_id=True
+        )
         transform_invoices_expenses = spark_task(
             "transform_invoices_expenses", "silver/transform_invoices_expenses.py", with_run_id=True
         )
         transform_crm_events_todo = EmptyOperator(task_id="transform_crm_events_todo")
         transform_surveys_todo = EmptyOperator(task_id="transform_surveys_todo")
 
-        transform_employees_scd2 >> transform_timesheets_todo
+        transform_employees_scd2 >> transform_timesheets
         transform_fx_rates >> transform_invoices_expenses
-        transform_reference >> [transform_invoices_expenses, transform_surveys_todo]
+        transform_reference >> [
+            transform_invoices_expenses,
+            transform_timesheets,
+            transform_surveys_todo,
+        ]
         transform_clients >> transform_crm_events_todo
 
     # TODO: Wire Silver DQ gate (SCD2 no-overlap, zero NULL EUR amounts, quarantine warn ratio).

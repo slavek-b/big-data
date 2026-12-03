@@ -127,8 +127,7 @@ inside a single daily batch is sufficient.
 
 | Dataset | Business Key | Tie-Breaker Ordering Rule | Rationale |
 | :--- | :--- | :--- | :--- |
-| `timesheets` | `ts_id` | <!-- TODO (step 6) --> | <!-- TODO (step 6) --> |
-| `expenses` | `exp_id` | `size(dq_reasons) ASC, amount ASC NULLS LAST, _source_file` | Valid rows win over invalid ones; for near-duplicates (only `amount` differs) the lowest amount is kept (conservative cost). Exact duplicates are identical, so any pick gives the same result. 639 superseded rows (14 days) are kept in `silver_quarantine/expenses` as `duplicate_exp_id`. |
+| `timesheets` | `ts_id` | `size(dq_reasons) ASC, hours ASC NULLS LAST, project_id ASC NULLS LAST, _source_file` | Valid rows win, so a duplicate with `hours <= 0` / `> 24` never beats a valid copy. For near-duplicates (1,700 groups where only `hours` differs) the lowest hours are kept (conservative labour cost, same rule as expenses). Superseded rows are kept in `silver_quarantine/timesheets` as `duplicate_ts_id`. |
 | `employee_surveys` | `survey_id` | <!-- TODO (step 7) --> | <!-- TODO (step 7) --> |
 | `invoices` | `inv_id` | `size(dq_reasons) ASC, issued_date ASC, _source_file` | Safety net only: no duplicate `inv_id` found in the data. |
 
@@ -194,7 +193,12 @@ all other rows go to Silver — a row is never in both. Bronze rows with a non-N
 | Silver | `silver_invoices` | `orphan_invoice_rate` | `WARN` | ≤ 2 % of batch rows reference an unknown project (`left_anti` vs `silver_projects`) | Log; orphans quarantined |
 | Silver | `silver_expenses` | `duplicate_rate` | `WARN` | ≤ 10 % of batch rows are superseded duplicates | Log; duplicates quarantined |
 | Silver | all Silver tables | `quarantine_ratio_max_8pct` | `WARN` | rule failures / (valid + rule failures) ≤ 8 % (duplicates excluded) | Log |
-| <!-- TODO --> | `silver_timesheets`, `silver_crm_events`, surveys, Gold | <!-- TODO --> | <!-- TODO --> | <!-- TODO --> | <!-- TODO --> |
+| Bronze | `timesheets` | `non_empty_partition` | `ERROR` | > 0 rows in the `batch_date` partition | Fail task |
+| Silver | `silver_timesheets` | `unique_ts_id` | `ERROR` | `ts_id` unique across the table | Fail task |
+| Silver | `silver_timesheets` | `valid_keys_and_hours` | `ERROR` | no NULL `emp_id`/`project_id`, `0 < hours <= 24` in Silver | Fail task |
+| Silver | `silver_timesheets` | `zombie_timesheet_count` | `WARN` | 0 entries with `work_date >= termination_date` of the SCD2 version valid on `work_date` | Log; rows quarantined as `post_termination` |
+| Silver | `silver_timesheets` | `duplicate_rate` | `WARN` | ≤ 10 % superseded duplicates per batch | Log; duplicates quarantined |
+| <!-- TODO --> | `silver_crm_events`, surveys, Gold | <!-- TODO --> | <!-- TODO --> | <!-- TODO --> | <!-- TODO --> |
 
 **Threshold justification:** 8 % quarantine ratio comes from the assignment; 2 % orphan rate is
 about 2× the observed rate (43 / 4,445 ≈ 0.97 %); 10 % duplicate rate is slightly above the
