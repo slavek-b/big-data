@@ -109,17 +109,21 @@ with DAG(
         transform_invoices_expenses = spark_task(
             "transform_invoices_expenses", "silver/transform_invoices_expenses.py", with_run_id=True
         )
-        transform_crm_events_todo = EmptyOperator(task_id="transform_crm_events_todo")
-        transform_surveys_todo = EmptyOperator(task_id="transform_surveys_todo")
+        transform_crm_events = spark_task(
+            "transform_crm_events", "silver/transform_crm_events.py", with_run_id=True
+        )
+        transform_surveys = spark_task(
+            "transform_surveys", "silver/transform_surveys.py", with_run_id=True
+        )
 
-        transform_employees_scd2 >> transform_timesheets
+        transform_employees_scd2 >> [transform_timesheets, transform_surveys]
         transform_fx_rates >> transform_invoices_expenses
         transform_reference >> [
             transform_invoices_expenses,
             transform_timesheets,
-            transform_surveys_todo,
+            transform_surveys,
         ]
-        transform_clients >> transform_crm_events_todo
+        transform_clients >> transform_crm_events
 
     # TODO: Wire Silver DQ gate (SCD2 no-overlap, zero NULL EUR amounts, quarantine warn ratio).
     dq_silver_gate = EmptyOperator(task_id="dq_silver_gate")

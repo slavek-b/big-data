@@ -128,7 +128,7 @@ inside a single daily batch is sufficient.
 | Dataset | Business Key | Tie-Breaker Ordering Rule | Rationale |
 | :--- | :--- | :--- | :--- |
 | `timesheets` | `ts_id` | `size(dq_reasons) ASC, hours ASC NULLS LAST, project_id ASC NULLS LAST, _source_file` | Valid rows win, so a duplicate with `hours <= 0` / `> 24` never beats a valid copy. For near-duplicates (1,700 groups where only `hours` differs) the lowest hours are kept (conservative labour cost, same rule as expenses). Superseded rows are kept in `silver_quarantine/timesheets` as `duplicate_ts_id`. |
-| `employee_surveys` | `survey_id` | <!-- TODO (step 7) --> | <!-- TODO (step 7) --> |
+| `employee_surveys` | `survey_id` | `size(dq_reasons) ASC, submitted_at ASC NULLS LAST, _source_file` | All 41 duplicates in the 14-day slice are exact copies (identical answers, score and timestamp), so the earliest valid submission is kept; superseded copies go to `silver_quarantine/survey_responses` as `duplicate_survey_id`. Answers are additionally unique per `(survey_id, question_id)` (`duplicate_answer`). |
 | `invoices` | `inv_id` | `size(dq_reasons) ASC, issued_date ASC, _source_file` | Safety net only: no duplicate `inv_id` found in the data. |
 
 ---
@@ -198,7 +198,13 @@ all other rows go to Silver — a row is never in both. Bronze rows with a non-N
 | Silver | `silver_timesheets` | `valid_keys_and_hours` | `ERROR` | no NULL `emp_id`/`project_id`, `0 < hours <= 24` in Silver | Fail task |
 | Silver | `silver_timesheets` | `zombie_timesheet_count` | `WARN` | 0 entries with `work_date >= termination_date` of the SCD2 version valid on `work_date` | Log; rows quarantined as `post_termination` |
 | Silver | `silver_timesheets` | `duplicate_rate` | `WARN` | ≤ 10 % superseded duplicates per batch | Log; duplicates quarantined |
-| <!-- TODO --> | `silver_crm_events`, surveys, Gold | <!-- TODO --> | <!-- TODO --> | <!-- TODO --> | <!-- TODO --> |
+| Silver | `silver_survey_responses` | `unique_survey_id` | `ERROR` | `survey_id` unique across the table | Fail task |
+| Silver | `silver_survey_responses` | `invalid_enps_score_count` | `WARN` | 0 responses with `enps_score` outside 0–10 (kept with `has_valid_enps=false`, excluded from eNPS) | Log; Q01 answer quarantined |
+| Silver | `silver_survey_responses` | `duplicate_rate` | `WARN` | ≤ 10 % duplicate submissions per batch | Log; duplicates quarantined |
+| Silver | `silver_survey_answers` | `unique_survey_id_question_id` | `ERROR` | one answer per survey & question | Fail task |
+| Silver | `silver_survey_answers` | `score_within_scale` | `ERROR` | `scale_min <= numeric_score <= scale_max` in Silver | Fail task |
+| Silver | `silver_survey_answers` | `missing_written_comment_rate` | `WARN` | ≤ 2 % answers without a written comment | Log (`has_written_comment=false`, row kept) |
+| <!-- TODO --> | `silver_crm_events`, Gold | <!-- TODO --> | <!-- TODO --> | <!-- TODO --> | <!-- TODO --> |
 
 **Threshold justification:** 8 % quarantine ratio comes from the assignment; 2 % orphan rate is
 about 2× the observed rate (43 / 4,445 ≈ 0.97 %); 10 % duplicate rate is slightly above the
