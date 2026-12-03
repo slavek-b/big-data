@@ -27,7 +27,9 @@ def test_parse_multi_format_date(spark) -> None:
         [("2026-01-02",), ("02.01.2026",), (" 03.01.2026 ",), ("2026/01/02",), (None,)],
         "raw string",
     )
-    parsed = [r["d"] for r in df.select(silver_io.parse_multi_format_date("raw").alias("d")).collect()]
+    parsed = [
+        r["d"] for r in df.select(silver_io.parse_multi_format_date("raw").alias("d")).collect()
+    ]
     assert parsed == [date(2026, 1, 2), date(2026, 1, 2), date(2026, 1, 3), None, None]
 
 
@@ -118,7 +120,10 @@ def test_unique_key_null_eur_and_generic_check(spark) -> None:
     )
     unique = check_unique_key(df, ["k"], **DQ_KW)
     assert (unique.check_name, unique.status, unique.failed_count, unique.total_count) == (
-        "unique_k", "FAIL", 1, 4,
+        "unique_k",
+        "FAIL",
+        1,
+        4,
     )
     nulls = check_zero_null_eur(df, "eur", **DQ_KW)
     assert (nulls.status, nulls.failed_count) == ("FAIL", 1)
@@ -151,7 +156,9 @@ def test_scd2_no_overlaps(spark) -> None:
 def test_non_empty_partition_weekend_and_quarantine_ratio(spark) -> None:
     empty = spark.createDataFrame([], "id string, _batch_date date")
     on_saturday = {**DQ_KW, "batch_date": SATURDAY}
-    assert check_non_empty_partition(empty, allow_weekends_empty=True, **on_saturday).status == "PASS"
+    assert (
+        check_non_empty_partition(empty, allow_weekends_empty=True, **on_saturday).status == "PASS"
+    )
     assert check_non_empty_partition(empty, allow_weekends_empty=True, **DQ_KW).status == "FAIL"
 
     low = check_quarantine_ratio(95, 5, run_id="t", batch_date=MONDAY, table_name="t")

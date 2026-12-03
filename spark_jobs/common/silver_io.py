@@ -114,9 +114,7 @@ def split_valid_quarantine(df: DataFrame) -> tuple[DataFrame, DataFrame]:
     return valid, quarantine
 
 
-def deduplicate(
-    df: DataFrame, key_columns: Sequence[str], order_by: Sequence[Column]
-) -> DataFrame:
+def deduplicate(df: DataFrame, key_columns: Sequence[str], order_by: Sequence[Column]) -> DataFrame:
     """Keep exactly one row per key: the first one by the deterministic `order_by` rule."""
     window = Window.partitionBy(*key_columns).orderBy(*order_by)
     return df.withColumn("_rn", F.row_number().over(window)).filter("_rn = 1").drop("_rn")

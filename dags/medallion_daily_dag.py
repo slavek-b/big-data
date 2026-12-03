@@ -94,8 +94,9 @@ with DAG(
         )
         # TODO: Replace placeholders with actual Silver PySpark tasks.
         transform_employees_scd2_todo = EmptyOperator(task_id="transform_employees_scd2_todo")
-        transform_fx_rates_todo = EmptyOperator(task_id="transform_fx_rates_todo")
-
+        transform_fx_rates = spark_task(
+            "transform_fx_rates", "silver/transform_fx_rates.py", with_run_id=True
+        )
         # Facts & Surveys (depend on conformed dimensions / FX rates)
         transform_timesheets_todo = EmptyOperator(task_id="transform_timesheets_todo")
         transform_invoices_expenses_todo = EmptyOperator(task_id="transform_invoices_expenses_todo")
@@ -103,7 +104,7 @@ with DAG(
         transform_surveys_todo = EmptyOperator(task_id="transform_surveys_todo")
 
         transform_employees_scd2_todo >> transform_timesheets_todo
-        transform_fx_rates_todo >> transform_invoices_expenses_todo
+        transform_fx_rates >> transform_invoices_expenses_todo
         transform_clients >> transform_crm_events_todo
 
     # TODO: Wire Silver DQ gate (SCD2 no-overlap, zero NULL EUR amounts, quarantine warn ratio).
