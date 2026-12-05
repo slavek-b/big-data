@@ -8,8 +8,10 @@ Every check returns a `DQCheckResult` (see `dq.framework`) so results can be per
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime, timezone
+from functools import reduce
+from operator import or_
 
 from pyspark.sql import Column, DataFrame, Window
 from pyspark.sql import functions as F
@@ -239,4 +241,109 @@ def check_quarantine_ratio(
         layer=layer,
         table_name=table_name,
         severity=severity,
+    )
+
+def check_expected_schema(
+    df: DataFrame,
+    expected: Mapping[str, str],
+    *,
+    run_id: str,
+    batch_date: str | date,
+    layer: str,
+    table_name: str,
+    severity: str = "ERROR",
+) -> DQCheckResult:
+    """Every expected column exists with the expected type (`DataType.simpleString()`).
+
+    failed_count = number of missing or wrongly typed columns.
+    """
+    actual = {field.name: field.dataType.simpleString() for field in df.schema.fields}
+    failed = sum(1 for name, dtype in expected.items() if actual.get(name) != dtype)
+    return _build_result(
+        run_id=run_id,
+        batch_date=batch_date,
+        layer=layer,
+        table_name=table_name,
+        check_name="expected_schema",
+        severity=severity,
+        failed_count=failed,
+        total_count=len(expected),
+    )
+
+
+def check_not_null_columns(
+    df: DataFrame,
+    columns: Sequence[str],
+    *,
+    run_id: str,
+    batch_date: str | date,
+    layer: str,
+    table_name: str,
+    severity: str = "ERROR",
+) -> DQCheckResult:
+    """No NULL in any of the (primary key / grain) columns; failed_count = offending rows."""
+    any_null = reduce(or_, [F.col(c).isNull() for c in columns])
+    return _build_result(
+        run_id=run_id,
+        batch_date=batch_date,
+        layer=layer,
+        table_name=table_name,
+        check_name=f"not_null_{'_'.join(columns)}",
+        severity=severity,
+        failed_count=df.where(any_null).count(),
+        total_count=df.count(),
+    )
+
+
+def check_non_empty_table(
+    df: DataFrame,
+    *,
+    run_id: str,
+    batch_date: str | date,
+    layer: str,
+    table_name: str,
+    severity: str = "ERROR",
+) -> DQCheckResult:
+    """A rebuilt mart must contain at least one row."""
+    total = df.count()
+    return _build_result(
+        run_id=run_id,
+        batch_date=batch_date,
+        layer=layer,
+        table_name=table_name,
+        check_name="non_empty_table",
+        severity=severity,
+        failed_count=0 if total else 1,
+        total_count=total,
+        is_failed=total == 0,
+    )
+
+
+def check_amount_reconciles(
+    expected: float | None,
+    actual: float | None,
+    check_name: str,
+    *,
+    run_id: str,
+    batch_date: str | date,
+    layer: str,
+    table_name: str,
+    tolerance: float = 1.0,
+    severity: str = "ERROR",
+) -> DQCheckResult:
+    """A Gold total must equal its Silver source total (within a rounding tolerance in EUR).
+
+    failed_count = absolute difference (rounded), total_count = expected total (rounded).
+    """
+    difference = abs((expected or 0.0) - (actual or 0.0))
+    return _build_result(
+        run_id=run_id,
+        batch_date=batch_date,
+        layer=layer,
+        table_name=table_name,
+        check_name=check_name,
+        severity=severity,
+        failed_count=round(difference),
+        total_count=round(abs(expected or 0.0)),
+        is_failed=difference > tolerance,
     )

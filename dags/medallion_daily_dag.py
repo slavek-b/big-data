@@ -130,7 +130,9 @@ with DAG(
 
     with TaskGroup(group_id="gold_marts") as gold_marts:
         # TODO: Replace placeholders with parallel Gold mart PySpark tasks.
-        gold_project_profitability_todo = EmptyOperator(task_id="gold_project_profitability_todo")
+        gold_project_profitability = spark_task(
+            "gold_project_profitability", "gold/build_project_profitability.py", with_run_id=True
+        )
         gold_department_finance_todo = EmptyOperator(task_id="gold_department_finance_todo")
         gold_client_engagement_todo = EmptyOperator(task_id="gold_client_engagement_todo")
         gold_hr_enps_analytics_todo = EmptyOperator(task_id="gold_hr_enps_analytics_todo")
