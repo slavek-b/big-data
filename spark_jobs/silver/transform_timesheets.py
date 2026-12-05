@@ -129,7 +129,7 @@ def run(
         "Run transform_reference first",
     )
 
-    evaluated = evaluate_timesheets(bronze, scd2, projects)
+    evaluated = evaluate_timesheets(bronze, scd2, projects).cache()
     valid, quarantine = silver_io.split_valid_quarantine(evaluated)
     silver_batch = (
         valid.withColumn("is_weekend", F.dayofweek("work_date").isin(1, 7))
@@ -166,7 +166,7 @@ def run(
     kw = {**dq, "layer": "silver", "table_name": SILVER_TABLE}
     results = [
         check_non_empty_partition(bronze, layer="bronze", table_name="timesheets", **dq),
-        check_unique_key(silver_all, ["ts_id"], **kw),
+        check_unique_key(written, ["ts_id"], **kw),
         check_no_rows_matching(
             written,
             "emp_id IS NULL OR project_id IS NULL OR hours <= 0 OR hours > 24",
@@ -181,6 +181,7 @@ def run(
         ),
         check_quarantine_ratio(n_valid, n_rule_failures, table_name=SILVER_TABLE, **dq),
     ]
+    evaluated.unpersist()
     silver_io.persist_and_enforce_dq(spark, results, lakehouse_root)
 
     return {SILVER_TABLE: n_valid, "quarantined_timesheets": n_quarantined}

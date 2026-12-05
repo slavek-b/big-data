@@ -18,6 +18,7 @@ from datetime import date, timedelta
 
 from pyspark.sql import SparkSession
 
+from spark_jobs.common import silver_io
 from spark_jobs.common.spark_session import get_spark_session
 from spark_jobs.silver import (
     transform_crm_events,
@@ -50,6 +51,33 @@ FACT_JOBS: tuple[tuple[str, Job], ...] = (
     ("surveys", transform_surveys.run),
     ("crm_events", transform_crm_events.run),
 )
+
+
+GLOBAL_KEYS = {
+    "silver_invoices": ["inv_id"],
+    "silver_expenses": ["exp_id"],
+    "silver_timesheets": ["ts_id"],
+    "silver_survey_responses": ["survey_id"],
+    "silver_survey_answers": ["survey_id", "question_id"],
+    "silver_crm_events": ["event_id"],
+}
+
+
+def verify_global_uniqueness(spark: SparkSession, lakehouse_root: str | None) -> None:
+    """One full-table uniqueness check per backfill (daily jobs only check their own partition)."""
+    for table, keys in GLOBAL_KEYS.items():
+        path = silver_io.silver_path(lakehouse_root, table)
+        if not silver_io.delta_exists(spark, path):
+            continue
+        df = silver_io.read_delta(spark, path)
+        duplicates = df.groupBy(*keys).count().where("count > 1").count()
+        print(
+            f"[silver] global uniqueness {table:<24} rows={df.count():>8} "
+            f"duplicate keys={duplicates}",
+            flush=True,
+        )
+        if duplicates:
+            raise RuntimeError(f"{table}: {duplicates} duplicate keys {keys} across batch dates")
 
 
 def daterange(start: date, end: date) -> Iterator[date]:
@@ -99,6 +127,8 @@ def main() -> None:
         for day in daterange(start, end):
             for name, job in FACT_JOBS:
                 _run_job(name, job, spark, day.isoformat(), args.lakehouse_root, args.run_id_prefix)
+            spark.catalog.clearCache()
+        verify_global_uniqueness(spark, args.lakehouse_root)
     finally:
         print(f"[silver] backfill {start}..{end} finished in {time.perf_counter() - started:.0f} s")
         spark.stop()

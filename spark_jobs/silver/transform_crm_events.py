@@ -204,7 +204,9 @@ def run(
 
     silver_path = silver_io.silver_path(lakehouse_root, SILVER_TABLE)
     with skew_join_conf(spark, skew_strategy):
-        evaluated = evaluate_events(join_clients(parse_events(bronze), clients, skew_strategy))
+        evaluated = evaluate_events(
+            join_clients(parse_events(bronze), clients, skew_strategy)
+        ).cache()
         valid, quarantine = silver_io.split_valid_quarantine(evaluated)
         silver_batch = valid.withColumn("_silver_updated_at", F.current_timestamp()).select(
             "event_id",
@@ -241,7 +243,7 @@ def run(
     kw = {**dq, "layer": "silver", "table_name": SILVER_TABLE}
     results = [
         check_non_empty_partition(bronze, layer="bronze", table_name="crm_events", **dq),
-        check_unique_key(silver_all, ["event_id"], **kw),
+        check_unique_key(written, ["event_id"], **kw),
         check_no_rows_matching(
             written, "client_tier IS NULL OR event_ts IS NULL", "enriched_tier_and_timestamp", **kw
         ),
@@ -251,6 +253,7 @@ def run(
         check_rate_threshold(n_vip, n_valid, "vip_corp_001_event_share", max_ratio=0.60, **kw),
         check_quarantine_ratio(n_valid, n_rule_failures, table_name=SILVER_TABLE, **dq),
     ]
+    evaluated.unpersist()
     silver_io.persist_and_enforce_dq(spark, results, lakehouse_root)
 
     return {SILVER_TABLE: n_valid, "quarantined_crm_events": n_quarantined, "vip_events": n_vip}

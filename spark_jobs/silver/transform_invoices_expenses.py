@@ -114,6 +114,7 @@ def transform_invoices(
     evaluated = silver_io.flag_duplicates(
         evaluated, ["inv_id"], [F.col("issued_date"), F.col("_source_file")], "duplicate_inv_id"
     ).drop("_project_known")
+    evaluated = evaluated.cache()
     valid, quarantine = silver_io.split_valid_quarantine(evaluated)
 
     silver_batch = (
@@ -176,7 +177,7 @@ def transform_invoices(
             bronze, run_id=run_id, batch_date=batch_date, layer="bronze", table_name="invoices"
         ),
         check_zero_null_eur(written, "amount_eur", **kw),
-        check_unique_key(silver_all, ["inv_id"], **kw),
+        check_unique_key(written, ["inv_id"], **kw),
         check_rate_threshold(
             orphans, n_total, "orphan_invoice_rate", max_ratio=MAX_ORPHAN_RATE, **kw
         ),
@@ -188,6 +189,7 @@ def transform_invoices(
             table_name="silver_invoices",
         ),
     ]
+    evaluated.unpersist()
     return {"silver_invoices": n_valid, "quarantined_invoices": n_quarantined}, results
 
 
@@ -231,6 +233,7 @@ def transform_expenses(
         [F.col("amount").asc_nulls_last(), F.col("_source_file")],
         "duplicate_exp_id",
     )
+    evaluated = evaluated.cache()
     valid, quarantine = silver_io.split_valid_quarantine(evaluated)
 
     silver_batch = (
@@ -280,7 +283,7 @@ def transform_expenses(
             bronze, run_id=run_id, batch_date=batch_date, layer="bronze", table_name="expenses"
         ),
         check_zero_null_eur(written, "amount_eur", **kw),
-        check_unique_key(silver_all, ["exp_id"], **kw),
+        check_unique_key(written, ["exp_id"], **kw),
         check_rate_threshold(
             n_duplicates, n_total, "duplicate_rate", max_ratio=MAX_DUPLICATE_RATE, **kw
         ),
@@ -292,6 +295,7 @@ def transform_expenses(
             table_name="silver_expenses",
         ),
     ]
+    evaluated.unpersist()
     return {"silver_expenses": n_valid, "quarantined_expenses": n_quarantined}, results
 
 

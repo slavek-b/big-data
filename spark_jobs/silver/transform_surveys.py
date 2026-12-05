@@ -217,9 +217,9 @@ def run(
         "Run transform_employees_scd2 first",
     )
 
-    evaluated_responses = evaluate_responses(bronze, employees)
+    evaluated_responses = evaluate_responses(bronze, employees).cache()
     valid_responses, quarantine_responses = silver_io.split_valid_quarantine(evaluated_responses)
-    evaluated_answers = evaluate_answers(valid_responses, questions)
+    evaluated_answers = evaluate_answers(valid_responses, questions).cache()
     valid_answers, quarantine_answers = silver_io.split_valid_quarantine(evaluated_answers)
 
     paths = {
@@ -257,7 +257,7 @@ def run(
     resp_kw = {**dq, "layer": "silver", "table_name": RESPONSES_TABLE}
     ans_kw = {**dq, "layer": "silver", "table_name": ANSWERS_TABLE}
     results = [
-        check_unique_key(responses_all, ["survey_id"], **resp_kw),
+        check_unique_key(responses, ["survey_id"], **resp_kw),
         check_rate_threshold(
             responses.where("NOT has_valid_enps").count(),
             n_responses,
@@ -274,7 +274,7 @@ def run(
             table_name=RESPONSES_TABLE,
             **dq,
         ),
-        check_unique_key(answers_all, ["survey_id", "question_id"], **ans_kw),
+        check_unique_key(answers, ["survey_id", "question_id"], **ans_kw),
         check_no_rows_matching(
             answers,
             "numeric_score IS NULL OR numeric_score < scale_min OR numeric_score > scale_max",
@@ -295,6 +295,8 @@ def run(
             **dq,
         ),
     ]
+    evaluated_answers.unpersist()
+    evaluated_responses.unpersist()
     silver_io.persist_and_enforce_dq(spark, results, lakehouse_root)
 
     return {

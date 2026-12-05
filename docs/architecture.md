@@ -216,23 +216,23 @@ all other rows go to Silver — a row is never in both. Bronze rows with a non-N
 | Silver | `silver_employees_scd2` | `one_current_version_per_emp` | `ERROR` | exactly 1 `is_current` per `emp_id` | Fail task |
 | Silver | `silver_employees_scd2` | `inactive_without_termination_date`, `active_with_termination_date` | `WARN` | consistency of current versions | Log |
 | Silver | `silver_invoices`, `silver_expenses` | `zero_null_amount_eur` | `ERROR` | 0 NULL `amount_eur` after FX conversion | Fail task |
-| Silver | `silver_invoices`, `silver_expenses` | `unique_inv_id`, `unique_exp_id` | `ERROR` | business key unique across the table | Fail task |
+| Silver | `silver_invoices`, `silver_expenses` | `unique_inv_id`, `unique_exp_id` | `ERROR` | business key unique within the batch partition (global check once per backfill in `run_silver_range.py`) | Fail task |
 | Silver | `silver_invoices` | `orphan_invoice_rate` | `WARN` | ≤ 2 % of batch rows reference an unknown project (`left_anti` vs `silver_projects`) | Log; orphans quarantined |
 | Silver | `silver_expenses` | `duplicate_rate` | `WARN` | ≤ 10 % of batch rows are superseded duplicates | Log; duplicates quarantined |
 | Silver | all Silver tables | `quarantine_ratio_max_8pct` | `WARN` | rule failures / (valid + rule failures) ≤ 8 % (duplicates excluded) | Log |
 | Bronze | `timesheets` | `non_empty_partition` | `ERROR` | > 0 rows in the `batch_date` partition | Fail task |
-| Silver | `silver_timesheets` | `unique_ts_id` | `ERROR` | `ts_id` unique across the table | Fail task |
+| Silver | `silver_timesheets` | `unique_ts_id` | `ERROR` | `ts_id` unique within the batch partition (global check once per backfill in `run_silver_range.py`) | Fail task |
 | Silver | `silver_timesheets` | `valid_keys_and_hours` | `ERROR` | no NULL `emp_id`/`project_id`, `0 < hours <= 24` in Silver | Fail task |
 | Silver | `silver_timesheets` | `zombie_timesheet_count` | `WARN` | 0 entries with `work_date >= termination_date` of the SCD2 version valid on `work_date` | Log; rows quarantined as `post_termination` |
 | Silver | `silver_timesheets` | `duplicate_rate` | `WARN` | ≤ 10 % superseded duplicates per batch | Log; duplicates quarantined |
-| Silver | `silver_survey_responses` | `unique_survey_id` | `ERROR` | `survey_id` unique across the table | Fail task |
+| Silver | `silver_survey_responses` | `unique_survey_id` | `ERROR` | `survey_id` unique within the batch partition (global check once per backfill in `run_silver_range.py`) | Fail task |
 | Silver | `silver_survey_responses` | `invalid_enps_score_count` | `WARN` | 0 responses with `enps_score` outside 0–10 (kept with `has_valid_enps=false`, excluded from eNPS) | Log; Q01 answer quarantined |
 | Silver | `silver_survey_responses` | `duplicate_rate` | `WARN` | ≤ 10 % duplicate submissions per batch | Log; duplicates quarantined |
 | Silver | `silver_survey_answers` | `unique_survey_id_question_id` | `ERROR` | one answer per survey & question | Fail task |
 | Silver | `silver_survey_answers` | `score_within_scale` | `ERROR` | `scale_min <= numeric_score <= scale_max` in Silver | Fail task |
 | Silver | `silver_survey_answers` | `missing_written_comment_rate` | `WARN` | ≤ 2 % answers without a written comment | Log (`has_written_comment=false`, row kept) |
 | Bronze | `crm_events` | `non_empty_partition` | `ERROR` | > 0 rows in the `batch_date` partition | Fail task |
-| Silver | `silver_crm_events` | `unique_event_id` | `ERROR` | `event_id` unique across the table | Fail task |
+| Silver | `silver_crm_events` | `unique_event_id` | `ERROR` | `event_id` unique within the batch partition (global check once per backfill in `run_silver_range.py`) | Fail task |
 | Silver | `silver_crm_events` | `enriched_tier_and_timestamp` | `ERROR` | no NULL `client_tier` / `event_ts` after the join | Fail task |
 | Silver | `silver_crm_events` | `unknown_client_id_rate` | `WARN` | 0 events for clients missing in `silver_clients` | Log; rows quarantined |
 | Silver | `silver_crm_events` | `vip_corp_001_event_share` | `WARN` | VIP share ≤ 60 % (observed ≈ 45 %) — skew monitoring metric | Log |
