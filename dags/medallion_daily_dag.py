@@ -136,7 +136,9 @@ with DAG(
         gold_department_finance = spark_task(
             "gold_department_finance", "gold/build_department_finance.py", with_run_id=True
         )
-        gold_client_engagement_todo = EmptyOperator(task_id="gold_client_engagement_todo")
+        gold_client_engagement = spark_task(
+            "gold_client_engagement", "gold/build_client_engagement.py", with_run_id=True
+        )
         gold_hr_enps_analytics_todo = EmptyOperator(task_id="gold_hr_enps_analytics_todo")
         gold_employee_churn_features_todo = EmptyOperator(
             task_id="gold_employee_churn_features_todo"
