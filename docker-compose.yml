@@ -3,7 +3,7 @@ x-spark-volumes: &spark-volumes
   - ./spark_jobs:/opt/workspace/spark_jobs
   - ./dq:/opt/workspace/dq
   - ./data:/opt/workspace/data
-  - ./lakehouse:/opt/workspace/lakehouse
+  - lakehouse-data:/opt/workspace/lakehouse
   - ./tests:/opt/workspace/tests
   - ./scripts:/opt/workspace/scripts
 
@@ -38,7 +38,7 @@ x-airflow-common: &airflow-common
     - ./spark_jobs:/opt/workspace/spark_jobs
     - ./dq:/opt/workspace/dq
     - ./data:/opt/workspace/data
-    - ./lakehouse:/opt/workspace/lakehouse
+    - lakehouse-data:/opt/workspace/lakehouse
     - ./tests:/opt/workspace/tests
     - ./scripts:/opt/workspace/scripts
   user: "${AIRFLOW_UID:-50000}:0"
@@ -172,7 +172,7 @@ services:
       PYTHONPATH: /opt/workspace
     volumes:
       - ./reporting:/opt/workspace/reporting
-      - ./lakehouse:/opt/workspace/lakehouse:ro
+      - lakehouse-data:/opt/workspace/lakehouse:ro
     networks:
       - lakehouse-net
     restart: unless-stopped
@@ -196,6 +196,7 @@ services:
 volumes:
   postgres-data:
   minio-data:
+  lakehouse-data:
 
 networks:
   lakehouse-net:

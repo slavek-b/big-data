@@ -31,6 +31,18 @@ QUARANTINE_TABLE = "fx_rates"
 CURRENCIES = ("EUR", "USD", "CZK")
 CURRENCY_PAIRS = list(permutations(CURRENCIES, 2))  # 6 ordered pairs
 PAIR_KEY = ["rate_date", "currency_from", "currency_to"]
+# Daily Bronze tables that define "the latest loaded day" (FX itself has no weekend batches).
+CALENDAR_TABLES = ("fx_rates", "employees", "invoices", "timesheets")
+
+
+def latest_bronze_batch(spark: SparkSession, lakehouse_root: str | None) -> date | None:
+    """Latest loaded batch across daily Bronze tables (spine also covers trailing weekends)."""
+    latest = []
+    for table in CALENDAR_TABLES:
+        path = silver_io.bronze_path(lakehouse_root, table)
+        if silver_io.delta_exists(spark, path):
+            latest.append(silver_io.read_delta(spark, path).agg(F.max("_batch_date")).first()[0])
+    return max((d for d in latest if d is not None), default=None)
 
 
 def evaluate_bronze_rates(bronze: DataFrame) -> DataFrame:
@@ -113,7 +125,7 @@ def run(
         raise FileNotFoundError(f"Bronze table not found: {bronze_fx_path}")
     # All available Bronze history: re-running an older batch_date must never truncate the spine.
     bronze = silver_io.read_delta(spark, bronze_fx_path)
-    latest_batch = bronze.agg(F.max("_batch_date")).first()[0]
+    latest_batch = latest_bronze_batch(spark, lakehouse_root)
     end_date = max(date.fromisoformat(batch_date), latest_batch or date.min).isoformat()
 
     evaluated = evaluate_bronze_rates(bronze)
