@@ -142,8 +142,10 @@ with DAG(
         gold_hr_enps_analytics = spark_task(
             "gold_hr_enps_analytics", "gold/build_hr_enps_analytics.py", with_run_id=True
         )
-        gold_employee_churn_features_todo = EmptyOperator(
-            task_id="gold_employee_churn_features_todo"
+        gold_employee_churn_features = spark_task(
+            "gold_employee_churn_features",
+            "gold/build_employee_churn_features.py",
+            with_run_id=True,
         )
 
     # TODO: Wire Gold DQ gate validating Gold mart schemas, primary keys & KPI sanity bounds.
