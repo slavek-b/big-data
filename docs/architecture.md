@@ -311,3 +311,28 @@ sense_landing_files
 - **Views:** 1. Finance & Project Profitability, 2. HR, Attrition & eNPS Pulse (written comments
   from the aggregated `gold_hr_survey_comments` mart - no employee ids), 3. CRM Client Engagement,
   4. Pipeline & Data Quality Health.
+
+  ## 8. Bonus - churn model (Spark MLlib)
+
+`spark_jobs/ml/train_churn_model.py` (offline job, not in the daily DAG) trains on
+`gold_employee_churn_features`: label `churned_within_quarter` (40 of 1,200 employees left within
+90 days after the Wave 1 snapshot 2026-01-17).
+
+- **Features:** distance, compa_ratio, tenure, months since promotion, early timesheet behaviour,
+  Wave 1 eNPS + Q02-Q10 (median-imputed inside the pipeline, `responded_wave1` flag), one-hot
+  department / seniority / work mode. Ids, raw rates and target columns are excluded.
+- **Evaluation:** deterministic stratified 5-fold CV; ROC-AUC / PR-AUC on pooled out-of-fold
+  predictions (imputer and scaler are fitted per fold - no leakage).
+
+| Model | ROC-AUC | PR-AUC (random = 0.033) |
+| :--- | ---: | ---: |
+| Logistic regression (L2) | 0.775 | 0.128 |
+| Random forest (300 trees, depth 5) | 0.725 | 0.138 |
+
+- **Top drivers** (both models agree on the first two): months since promotion (↑ risk),
+  compa_ratio (↓ pay → ↑ risk), Q05 career growth, Wave 1 eNPS, Q02 work-life balance (lower
+  scores → ↑ risk), onsite work mode (↑ risk).
+- **Caveat:** only 40 positives - the metrics have wide confidence intervals; the model explains
+  drivers rather than being a production scorer.
+- Results are written to `gold/ml_churn_model_metrics` and `gold/ml_churn_feature_importance` and
+  shown in the HR view of the Streamlit app.

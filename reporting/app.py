@@ -32,6 +32,8 @@ TABLES = {
     "hr_comments": "gold/gold_hr_survey_comments",
     "churn_features": "gold/gold_employee_churn_features",
     "dq_audit": "dq/dq_audit_results",
+    "ml_metrics": "gold/ml_churn_model_metrics",
+    "ml_importance": "gold/ml_churn_feature_importance",
 }
 QUARANTINE_TABLES = {
     "timesheets": "silver_quarantine/timesheets",
@@ -271,6 +273,8 @@ def render_hr() -> None:
             **WIDE,
         )
 
+    render_churn_model()
+
     st.markdown("**Written employee comments** (aggregated - no employee ids)")
     comments = load_table("hr_comments")
     if comments is None:
@@ -294,6 +298,38 @@ def render_hr() -> None:
         .sort_values("mentions", ascending=False)
     )
     st.dataframe(view.round({"avg_score": 2}), hide_index=True, **WIDE)
+
+def render_churn_model() -> None:
+    """Bonus: cross-validated Spark MLlib churn model (`spark_jobs/ml/train_churn_model.py`)."""
+    metrics, ranked = load_table("ml_metrics"), load_table("ml_importance")
+    if metrics is None or ranked is None:
+        return  # optional offline job not run yet
+    with st.expander("Churn model - Spark MLlib (bonus)", expanded=True):
+        first = metrics.iloc[0]
+        st.caption(
+            f"Label `{first['label']}` on the Wave 1 snapshot, {first['rows']:,} employees, "
+            f"{first['positives']} leavers. {first['cv_folds']}-fold stratified cross-validation, "
+            "metrics on pooled out-of-fold predictions; a random model has ROC-AUC 0.5 and "
+            "PR-AUC = positive rate."
+        )
+        cols = st.columns(len(metrics) + 1)
+        cols[0].metric("Positive rate (random PR-AUC)", fmt_pct(first["positive_rate"] * 100))
+        for col, row in zip(cols[1:], metrics.itertuples()):
+            col.metric(
+                row.model.replace("_", " ").title(),
+                f"ROC-AUC {row.roc_auc:.3f}",
+                f"PR-AUC {row.pr_auc:.3f}",
+                delta_color="off",
+            )
+        model = st.radio("Model", list(metrics["model"]), horizontal=True, key="churn_model")
+        top = ranked[(ranked["model"] == model) & (ranked["rank"] <= 10)].copy()
+        effects = {1: "raises churn risk", -1: "lowers churn risk"}
+        top["effect"] = top["direction"].map(effects).fillna("not signed (forest)")
+        st.plotly_chart(
+            px.bar(top.sort_values("importance"), x="importance", y="feature", color="effect",
+                   orientation="h", title=f"Top 10 feature importances - {model}"),
+            **WIDE,
+        )
 
 
 # --------------------------------------------------------------------------- 3. CRM
