@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 
 from airflow import DAG
 from airflow.operators.bash import BashOperator
+from airflow.sensors.python import PythonSensor
 from airflow.utils.task_group import TaskGroup
 
 logger = logging.getLogger(__name__)
@@ -34,6 +35,15 @@ def _on_task_failure(context: dict) -> None:
         context.get("run_id"),
         exc,
     )
+
+def _landing_files_ready(batch_date: str) -> bool:
+    """PythonSensor callable: True once every mandatory Landing file of the batch exists."""
+    from spark_jobs.common.landing import missing_files  # lazy: keeps DAG parsing light
+
+    missing = missing_files(batch_date)
+    if missing:
+        logger.info("Waiting for %d landing file(s): %s", len(missing), ", ".join(missing))
+    return not missing
 
 
 def spark_task(task_id: str, script: str, with_run_id: bool = False) -> BashOperator:
@@ -64,15 +74,16 @@ with DAG(
     max_active_runs=1,
     tags=["lakehouse", "medallion", "spark"],
 ) as dag:
-    # TODO (Student Deliverable): Extend landing file checks to validate daily batch
-    # partitions for `employees`, `timesheets`, `invoices`, `expenses`, `crm_events`,
-    # and weekday-only `fx_rates` (skipping Saturdays/Sundays).
-    sense_landing_files = BashOperator(
+    # Snapshots + daily partitions of the 5 daily datasets + weekday-only fx_rates.
+    # Reschedule mode frees the worker slot between pokes; fails after 6 h without data.
+    sense_landing_files = PythonSensor(
         task_id="sense_landing_files",
-        bash_command=(
-            'test -f "${LANDING_ROOT:-/opt/workspace/data/landing}/clients/clients.csv" '
-            '|| { echo "Missing clients.csv in LANDING_ROOT"; exit 1; }'
-        ),
+        python_callable=_landing_files_ready,
+        op_kwargs={"batch_date": "{{ ds }}"},
+        mode="reschedule",
+        poke_interval=300,
+        timeout=6 * 60 * 60,
+        retries=0,
     )
 
     with TaskGroup(group_id="bronze_ingest") as bronze_ingest:
