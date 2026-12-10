@@ -64,7 +64,7 @@ Shared write helpers live in `spark_jobs/common/bronze_io.py` and `spark_jobs/co
 | **Silver SCD2** | `lakehouse/silver/silver_employees_scd2` | None | Full rebuild from **all available** Bronze snapshots (see section 3); re-running an older `batch_date` gives the identical history |
 | **Silver Facts** | `lakehouse/silver/{silver_invoices,silver_expenses,silver_timesheets,...}` | `_batch_date` | `replaceWhere _batch_date = <batch_date>` |
 | **Silver Quarantine** | `lakehouse/silver_quarantine/<table>` | `_batch_date` | `replaceWhere _batch_date = <batch_date>` (an empty batch clears stale rows); rows carry `dq_reasons: array<string>` and `_quarantined_at` |
-| **Gold** | `lakehouse/gold/<table>` | <!-- TODO --> | <!-- TODO --> |
+| **Gold** | `lakehouse/gold/<table>` (6 tables: 5 marts + `gold_project_profitability_summary`) | None (largest mart ≈ 188k rows) | Full overwrite rebuilt from **all** Silver data via `gold_io.publish_gold_table` (**write-audit-publish**): schema, grain and reconciliation checks run *before* the write, so a failed hard check keeps the previous valid version live. `batch_date` only keys the DQ audit rows → re-running any day produces identical marts (all 6 rebuild in ≈ 49 s with `run_gold_all.py`) |
 | **DQ Audit** | `lakehouse/dq/dq_audit_results` | `batch_date` | Delete `(batch_date, layer, table_name)` + append (one write per job) |
 
 **Backfill rule:** dimensions that are rebuilt in full (FX, SCD2) can be built once up to the last
@@ -236,7 +236,25 @@ all other rows go to Silver — a row is never in both. Bronze rows with a non-N
 | Silver | `silver_crm_events` | `enriched_tier_and_timestamp` | `ERROR` | no NULL `client_tier` / `event_ts` after the join | Fail task |
 | Silver | `silver_crm_events` | `unknown_client_id_rate` | `WARN` | 0 events for clients missing in `silver_clients` | Log; rows quarantined |
 | Silver | `silver_crm_events` | `vip_corp_001_event_share` | `WARN` | VIP share ≤ 60 % (observed ≈ 45 %) — skew monitoring metric | Log |
-| <!-- TODO --> | Gold | <!-- TODO --> | <!-- TODO --> | <!-- TODO --> | <!-- TODO --> |
+| Gold | all 6 Gold tables | `expected_schema` | `ERROR` | columns & Spark types match the mart's `SCHEMA` contract | Fail task, mart not published |
+| Gold | all 6 Gold tables | `non_empty_table` | `ERROR` | ≥ 1 row | Fail task, mart not published |
+| Gold | all 6 Gold tables | `not_null_<grain>` / `unique_<grain>` | `ERROR` | grain columns non-NULL and unique | Fail task, mart not published |
+| Gold | `gold_project_profitability` | `timesheets_without_scd2_rate` | `ERROR` | every timesheet gets the hourly rate of the SCD2 version valid on `work_date` | Fail task |
+| Gold | `gold_project_profitability` | `net_revenue_reconciles_with_silver`, `labor_cost_reconciles_with_silver` | `ERROR` | \|Gold − Silver\| ≤ 1 cent × Gold rows (row-level rounding) | Fail task |
+| Gold | `gold_department_finance` | `total_expense_reconciles_with_silver` | `ERROR` | same tolerance | Fail task |
+| Gold | `gold_department_finance` | `department_without_headcount` | `WARN` | 0 expense rows of departments without active employees | Log |
+| Gold | `gold_department_finance` | `billable_utilization_above_150pct` | `WARN` | KPI sanity bound (observed 82–89 %) | Log |
+| Gold | `gold_client_engagement` | `event_count_reconciles_with_silver` | `ERROR` | Σ `event_count` = Silver events exactly (601,497) | Fail task |
+| Gold | `gold_client_engagement` | `arr_delta_reconciles_with_silver` | `ERROR` | Σ ARR delta equals Silver (rounding tolerance) | Fail task |
+| Gold | `gold_hr_enps_analytics` | `respondents_reconcile_with_silver` | `ERROR` | Σ `respondent_count` = distinct `(emp_id, wave)` in Silver (1,954) | Fail task |
+| Gold | `gold_hr_enps_analytics` | `enps_score_out_of_range` | `ERROR` | −100 ≤ eNPS ≤ 100 | Fail task |
+| Gold | `gold_hr_enps_analytics` | `respondents_exceed_headcount` | `WARN` | 0 (1 observed: an employee changed group between `wave_start` and the answer) | Log |
+| Gold | `gold_employee_churn_features` | `target_leak_terminated_before_snapshot` | `ERROR` | nobody terminated on/before the snapshot is in the population | Fail task |
+| Gold | `gold_employee_churn_features` | `target_horizon_not_fully_observed` | `WARN` | the 90-day target horizon ends inside the loaded data | Log |
+| Gold | `gold_employee_churn_features` | `compa_ratio_out_of_range` | `ERROR` | 0.2 ≤ `compa_ratio` ≤ 5 | Fail task |
+| Gate | 6 mandatory daily Bronze tables | `dq_bronze_gate` (`non_empty_partition`) | `ERROR` | > 0 rows for `batch_date` (empty weekend `fx_rates` allowed) | Fail DAG run before Silver |
+| Gate | `dq_audit_results` (bronze + silver) | `dq_silver_gate` | `ERROR` | no `ERROR` check with status `FAIL` and every expected Silver table has audit rows for `batch_date` | Fail DAG run before Gold |
+| Gate | `dq_audit_results` (gold) | `dq_gold_gate` | `ERROR` | same for the 6 Gold tables | Fail DAG run before reporting |
 
 **Threshold justification:** 8 % quarantine ratio comes from the assignment; 2 % orphan rate is
 about 2× the observed rate (43 / 4,445 ≈ 0.97 %); 10 % duplicate rate is slightly above the
@@ -246,4 +264,40 @@ observed average (639 / 7,191 ≈ 8.9 %), so only unusually bad days raise a `WA
 
 ## 7. Orchestration & Reporting Layer Design
 
-<!-- TODO: Summarize your Airflow DAG schedule, task dependencies, retry/timeout policies, Gold mart refresh pattern, and how DuckDB reads Delta tables in Streamlit. -->
+### Airflow DAG `medallion_daily_pipeline` (`dags/medallion_daily_dag.py`)
+
+- **Schedule:** `@daily`, `start_date = 2026-01-01`, `catchup=False`, `max_active_runs=1`.
+  Every task receives the logical date as `--batch-date "{{ ds }}"` and the DAG run id as `--run-id "{{ run_id }}"`
+  (written to `dq_audit_results`).
+- **Retries & logging:** `retries=2`, `retry_delay=2 min`, `execution_timeout=30 min`, `on_failure_callback` logs
+  `dag_id / task_id / logical_date / run_id / error`. Retries are safe because every write is idempotent.
+- **Tasks:** each task is a `BashOperator` running `spark-submit` on the standalone cluster.
+
+```text
+sense_landing_files
+  └─▶ bronze_ingest (parallel: clients, reference, hr, finance, crm_surveys)
+        └─▶ dq_bronze_gate                  non-empty mandatory partitions (weekend FX allowed)
+              └─▶ silver_transform
+                    clients, reference, fx_rates, employees_scd2      (dimensions first)
+                    → invoices_expenses (needs FX + projects), timesheets & surveys (need SCD2 + projects),
+                      crm_events (needs clients)
+                    └─▶ dq_silver_gate      no hard FAIL + every Silver table audited
+                          └─▶ gold_marts (parallel, 5 tasks)
+                                └─▶ dq_gold_gate
+                                      └─▶ refresh_reporting_layer
+```
+
+- **Three levels of DQ enforcement:** (1) each job raises `DQGateFailedError` on its own hard failures;
+  (2) Gold jobs validate *before* publishing (write-audit-publish); (3) the layer gates re-read `dq_audit_results`
+  and also catch a table that was silently skipped (no audit rows).
+- **Gold refresh pattern:** every Gold task rebuilds its mart in full from all Silver data (seconds at this volume),
+  so a daily run, a re-run of an old date and a backfill all converge to the same marts.
+- **Backfills:** either `airflow dags backfill` (one DAG run per day), or the faster one-session range scripts
+  `run_bronze_range.py` → `run_silver_range.py` → `run_gold_all.py` (see runbook section 4).
+- **Storage:** the Lakehouse lives in the Docker named volume `lakehouse-data` mounted at
+  `/opt/workspace/lakehouse` in Spark, Airflow and (read-only) Streamlit — a Windows bind mount was ~20× slower
+  for Delta's many small files.
+
+### Reporting layer
+
+<!-- Completed in the Streamlit step: DuckDB `delta_scan` over Gold & dq_audit_results, 4 views. -->
