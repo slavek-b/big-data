@@ -84,8 +84,8 @@ with DAG(
         ingest_finance = spark_task("ingest_finance", "bronze/ingest_finance.py")
         ingest_crm_surveys = spark_task("ingest_crm_surveys", "bronze/ingest_crm_surveys.py")
 
-    # TODO: Wire Bronze DQ gate validating mandatory daily partitions & row counts.
-    dq_bronze_gate = EmptyOperator(task_id="dq_bronze_gate")
+    # Non-empty mandatory daily Bronze partitions (weekend fx_rates may be empty).
+    dq_bronze_gate = spark_task("dq_bronze_gate", "dq_gate.py --layer bronze", with_run_id=True)
 
     with TaskGroup(group_id="silver_transform") as silver_transform:
         # Dimensions & FX rates
@@ -125,8 +125,8 @@ with DAG(
         ]
         transform_clients >> transform_crm_events
 
-    # TODO: Wire Silver DQ gate (SCD2 no-overlap, zero NULL EUR amounts, quarantine warn ratio).
-    dq_silver_gate = EmptyOperator(task_id="dq_silver_gate")
+    # No hard FAIL in dq_audit_results (SCD2 overlaps, NULL EUR, keys...) & every table audited.
+    dq_silver_gate = spark_task("dq_silver_gate", "dq_gate.py --layer silver")
 
     with TaskGroup(group_id="gold_marts") as gold_marts:
         # TODO: Replace placeholders with parallel Gold mart PySpark tasks.
@@ -148,8 +148,8 @@ with DAG(
             with_run_id=True,
         )
 
-    # TODO: Wire Gold DQ gate validating Gold mart schemas, primary keys & KPI sanity bounds.
-    dq_gold_gate = EmptyOperator(task_id="dq_gold_gate")
+    # Schemas, non-null & unique grain, reconciliation with Silver, KPI sanity bounds.
+    dq_gold_gate = spark_task("dq_gold_gate", "dq_gate.py --layer gold")
 
     # TODO: Implement reporting cache/view refresh or verification check if applicable.
     refresh_reporting_layer = EmptyOperator(task_id="refresh_reporting_layer")
