@@ -55,6 +55,7 @@ EXPECTED_TABLES = {
         "gold_department_finance",
         "gold_client_engagement",
         "gold_hr_enps_analytics",
+        "gold_hr_survey_comments",
         "gold_employee_churn_features",
     ),
 }

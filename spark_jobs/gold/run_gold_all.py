@@ -16,6 +16,7 @@ from spark_jobs.gold import (
     build_department_finance,
     build_employee_churn_features,
     build_hr_enps_analytics,
+    build_hr_survey_comments,
     build_project_profitability,
 )
 
@@ -24,6 +25,7 @@ GOLD_JOBS = (
     ("department_finance", build_department_finance.run),
     ("client_engagement", build_client_engagement.run),
     ("hr_enps_analytics", build_hr_enps_analytics.run),
+    ("hr_survey_comments", build_hr_survey_comments.run),
     ("employee_churn_features", build_employee_churn_features.run),
 )
 

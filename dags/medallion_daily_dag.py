@@ -1,9 +1,8 @@
 """Parameterized daily Medallion Lakehouse DAG.
 
-Bronze ingestion (all 10 datasets) and the reference `clients` Silver task are wired.
-Remaining Silver transforms, DQ gates, Gold marts, and reporting refresh are still
-scaffolded as `EmptyOperator` TODO placeholders matching the dependency graph
-in `docs/STUDENT_ASSIGNMENT.md` (Section 4.4).
+Landing sensor -> Bronze ingestion -> Bronze gate -> Silver transforms -> Silver gate ->
+Gold marts -> Gold gate -> reporting refresh (dependency graph of
+`docs/STUDENT_ASSIGNMENT.md`, Section 4.4). Every task is a spark-submit for `{{ ds }}`.
 """
 
 from __future__ import annotations
@@ -13,7 +12,6 @@ from datetime import datetime, timedelta
 
 from airflow import DAG
 from airflow.operators.bash import BashOperator
-from airflow.operators.empty import EmptyOperator
 from airflow.utils.task_group import TaskGroup
 
 logger = logging.getLogger(__name__)
@@ -142,6 +140,9 @@ with DAG(
         gold_hr_enps_analytics = spark_task(
             "gold_hr_enps_analytics", "gold/build_hr_enps_analytics.py", with_run_id=True
         )
+        gold_hr_survey_comments = spark_task(
+            "gold_hr_survey_comments", "gold/build_hr_survey_comments.py", with_run_id=True
+        )
         gold_employee_churn_features = spark_task(
             "gold_employee_churn_features",
             "gold/build_employee_churn_features.py",
@@ -151,8 +152,10 @@ with DAG(
     # Schemas, non-null & unique grain, reconciliation with Silver, KPI sanity bounds.
     dq_gold_gate = spark_task("dq_gold_gate", "dq_gate.py --layer gold")
 
-    # TODO: Implement reporting cache/view refresh or verification check if applicable.
-    refresh_reporting_layer = EmptyOperator(task_id="refresh_reporting_layer")
+    # Every Gold mart & dq_audit_results non-empty -> writes reporting/last_refresh.json.
+    refresh_reporting_layer = spark_task(
+        "refresh_reporting_layer", "refresh_reporting_layer.py", with_run_id=True
+    )
 
     (
         sense_landing_files

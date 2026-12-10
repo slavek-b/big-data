@@ -25,8 +25,8 @@ flowchart LR
     Q["silver_quarantine/* (dq_reasons)"]
     A[("dq/dq_audit_results")]
 
-    subgraph Gold["Gold (5 marts)"]
-        G["gold_project_profitability, gold_department_finance,<br/>gold_client_engagement, gold_hr_enps_analytics,<br/>gold_employee_churn_features"]
+    subgraph Gold["Gold (6 marts)"]
+        G["gold_project_profitability, gold_department_finance,<br/>gold_client_engagement, gold_hr_enps_analytics,<br/>gold_hr_survey_comments, gold_employee_churn_features"]
     end
 
     R["Streamlit + DuckDB (delta_scan)"]
@@ -64,7 +64,7 @@ Shared write helpers live in `spark_jobs/common/bronze_io.py` and `spark_jobs/co
 | **Silver SCD2** | `lakehouse/silver/silver_employees_scd2` | None | Full rebuild from **all available** Bronze snapshots (see section 3); re-running an older `batch_date` gives the identical history |
 | **Silver Facts** | `lakehouse/silver/{silver_invoices,silver_expenses,silver_timesheets,...}` | `_batch_date` | `replaceWhere _batch_date = <batch_date>` |
 | **Silver Quarantine** | `lakehouse/silver_quarantine/<table>` | `_batch_date` | `replaceWhere _batch_date = <batch_date>` (an empty batch clears stale rows); rows carry `dq_reasons: array<string>` and `_quarantined_at` |
-| **Gold** | `lakehouse/gold/<table>` (6 tables: 5 marts + `gold_project_profitability_summary`) | None (largest mart ≈ 188k rows) | Full overwrite rebuilt from **all** Silver data via `gold_io.publish_gold_table` (**write-audit-publish**): schema, grain and reconciliation checks run *before* the write, so a failed hard check keeps the previous valid version live. `batch_date` only keys the DQ audit rows → re-running any day produces identical marts (all 6 rebuild in ≈ 49 s with `run_gold_all.py`) |
+| **Gold** | `lakehouse/gold/<table>` (7 tables: 6 marts + `gold_project_profitability_summary`) | None (largest mart ≈ 188k rows) | Full overwrite rebuilt from **all** Silver data via `gold_io.publish_gold_table` (**write-audit-publish**): schema, grain and reconciliation checks run *before* the write, so a failed hard check keeps the previous valid version live. `batch_date` only keys the DQ audit rows → re-running any day produces identical marts (all 6 rebuild in ≈ 49 s with `run_gold_all.py`) |
 | **DQ Audit** | `lakehouse/dq/dq_audit_results` | `batch_date` | Delete `(batch_date, layer, table_name)` + append (one write per job) |
 
 **Backfill rule:** dimensions that are rebuilt in full (FX, SCD2) can be built once up to the last
@@ -282,7 +282,7 @@ sense_landing_files
                     → invoices_expenses (needs FX + projects), timesheets & surveys (need SCD2 + projects),
                       crm_events (needs clients)
                     └─▶ dq_silver_gate      no hard FAIL + every Silver table audited
-                          └─▶ gold_marts (parallel, 5 tasks)
+                          └─▶ gold_marts (parallel, 6 tasks)
                                 └─▶ dq_gold_gate
                                       └─▶ refresh_reporting_layer
 ```
@@ -300,4 +300,14 @@ sense_landing_files
 
 ### Reporting layer
 
-<!-- Completed in the Streamlit step: DuckDB `delta_scan` over Gold & dq_audit_results, 4 views. -->
+- **Streamlit app** (`reporting/app.py`, service `reporting`, <http://localhost:8501>) reads only
+  the Gold marts, `dq_audit_results` and the `silver_quarantine/*` row counts through DuckDB
+  `delta_scan` (`reporting/db.py`). No Spark and no copy of the data.
+- **Caching:** query results are cached with `st.cache_data`; the cache key contains the latest
+  Delta version of each table, so a new commit shows up automatically ("Reload data" clears it).
+- **`refresh_reporting_layer`** (last DAG task, after `dq_gold_gate`) verifies that every Gold mart
+  and `dq_audit_results` exists and is non-empty, then writes `reporting/last_refresh.json`
+  (batch date, run id, Delta version & rows per table), which is shown in the app sidebar.
+- **Views:** 1. Finance & Project Profitability, 2. HR, Attrition & eNPS Pulse (written comments
+  from the aggregated `gold_hr_survey_comments` mart - no employee ids), 3. CRM Client Engagement,
+  4. Pipeline & Data Quality Health.

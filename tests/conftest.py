@@ -18,6 +18,7 @@ def spark() -> Iterator[SparkSession]:
         master="local[2]",
         shuffle_partitions=2,
         extra_conf={
+            "spark.driver.memory": "2g",
             "spark.ui.enabled": "false",
             "spark.eventLog.enabled": "false",
             "spark.sql.warehouse.dir": "/tmp/spark-warehouse-tests",
@@ -25,3 +26,11 @@ def spark() -> Iterator[SparkSession]:
     )
     yield session
     session.stop()
+
+
+@pytest.fixture(autouse=True)
+def _release_cached_data(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Drop DataFrames a test left cached (e.g. a job that raised before `unpersist`)."""
+    yield
+    if "spark" in request.fixturenames:
+        request.getfixturevalue("spark").catalog.clearCache()

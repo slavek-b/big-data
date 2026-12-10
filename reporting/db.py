@@ -1,12 +1,14 @@
 """DuckDB helper utilities for reading Delta Lake tables in the Reporting Layer."""
 
-from __future__ import annotations
-
+import json
 import os
+from collections.abc import Mapping
 from pathlib import Path
 
 import duckdb
 import pandas as pd
+
+REFRESH_MARKER = "reporting/last_refresh.json"
 
 
 def get_lakehouse_root() -> Path:
@@ -61,3 +63,32 @@ def read_delta_table(relative_path: str, limit: int | None = None) -> pd.DataFra
         query += f" LIMIT {int(limit)}"
     with _connect_with_delta() as conn:
         return conn.execute(query).df()
+
+
+def delta_version(relative_path: str) -> int | None:
+    """Latest committed Delta version (used as a cache key: new commit -> fresh data)."""
+    log_dir = resolve_table_path(relative_path) / "_delta_log"
+    if not log_dir.is_dir():
+        return None
+    versions = [int(p.stem) for p in log_dir.glob("*.json") if p.stem.isdigit()]
+    return max(versions, default=None)
+
+
+def query_tables(sql: str, tables: Mapping[str, str]) -> pd.DataFrame | None:
+    """Run `sql` whose `{alias}` placeholders become `delta_scan(...)` of the given tables.
+
+    Returns None when any of the tables has not been built yet.
+    """
+    if not all(table_exists(path) for path in tables.values()):
+        return None
+    scans = {alias: _delta_scan_sql(resolve_table_path(path)) for alias, path in tables.items()}
+    with _connect_with_delta() as conn:
+        return conn.execute(sql.format(**scans)).df()
+
+
+def read_refresh_marker() -> dict | None:
+    """Metadata written by the Airflow `refresh_reporting_layer` task, if present."""
+    marker = get_lakehouse_root() / REFRESH_MARKER
+    if not marker.is_file():
+        return None
+    return json.loads(marker.read_text(encoding="utf-8"))
