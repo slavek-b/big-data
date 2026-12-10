@@ -169,12 +169,7 @@ def build_summary(monthly: DataFrame) -> DataFrame:
             "budget_utilization_pct",
             gold_io.safe_ratio_pct(F.col("labor_cost_eur"), F.col("budget_eur")),
         )
-        .select(
-            *[
-                F.round(c, 2).alias(c) if c in MONEY_COLS else F.col(c)
-                for c in SUMMARY_SCHEMA
-            ]
-        )
+        .select(*[F.round(c, 2).alias(c) if c in MONEY_COLS else F.col(c) for c in SUMMARY_SCHEMA])
     )
 
 
@@ -223,12 +218,21 @@ def run(
     publish = {"batch_date": batch_date, "run_id": run_id, "lakehouse_root": lakehouse_root}
     result = {
         TABLE: gold_io.publish_gold_table(
-            spark, monthly, table=TABLE, grain=GRAIN, schema=SCHEMA,
-            extra_checks=extra_checks, **publish,
+            spark,
+            monthly,
+            table=TABLE,
+            grain=GRAIN,
+            schema=SCHEMA,
+            extra_checks=extra_checks,
+            **publish,
         ),
         SUMMARY_TABLE: gold_io.publish_gold_table(
-            spark, build_summary(monthly), table=SUMMARY_TABLE, grain=["project_id"],
-            schema=SUMMARY_SCHEMA, **publish,
+            spark,
+            build_summary(monthly),
+            table=SUMMARY_TABLE,
+            grain=["project_id"],
+            schema=SUMMARY_SCHEMA,
+            **publish,
         ),
     }
     monthly.unpersist()

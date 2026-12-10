@@ -19,12 +19,28 @@ def _features(spark, root: str, rows: int = 240) -> None:
         compa = rng.uniform(0.7, 1.3)
         responded = i % 4 != 0
         survey = [float(rng.randint(1, 5)) if responded else None for _ in ml.SURVEY]
-        numeric = [rng.uniform(1, 50), compa, rng.uniform(0, 8), rng.uniform(0, 60),
-                   float(rng.randint(5, 15)), rng.uniform(6, 9), float(rng.randint(0, 2)),
-                   float(responded)]
+        numeric = [
+            rng.uniform(1, 50),
+            compa,
+            rng.uniform(0, 8),
+            rng.uniform(0, 60),
+            float(rng.randint(5, 15)),
+            rng.uniform(6, 9),
+            float(rng.randint(0, 2)),
+            float(responded),
+        ]
         label = float(compa < 0.85)
-        records.append((f"E{i:03d}", rng.choice(["Data", "Sales"]), "Senior", "Remote",
-                        *numeric, *survey, label))
+        records.append(
+            (
+                f"E{i:03d}",
+                rng.choice(["Data", "Sales"]),
+                "Senior",
+                "Remote",
+                *numeric,
+                *survey,
+                label,
+            )
+        )
     columns = ["emp_id", *ml.CATEGORICAL, *ml.NUMERIC, *ml.SURVEY, ml.LABEL]
     schema = ", ".join(
         f"{c} string" if c in ("emp_id", *ml.CATEGORICAL) else f"{c} double" for c in columns

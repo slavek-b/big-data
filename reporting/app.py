@@ -125,8 +125,14 @@ def render_finance() -> None:
         .melt(id_vars="year_month", var_name="metric", value_name="eur")
     )
     st.plotly_chart(
-        px.bar(trend, x="year_month", y="eur", color="metric", barmode="group",
-               title="Net revenue vs. credit notes vs. labor cost (EUR)"),
+        px.bar(
+            trend,
+            x="year_month",
+            y="eur",
+            color="metric",
+            barmode="group",
+            title="Net revenue vs. credit notes vs. labor cost (EUR)",
+        ),
         **WIDE,
     )
 
@@ -143,8 +149,15 @@ def render_finance() -> None:
     projects["gross_margin_pct"] = (projects["gross_margin_eur"] / revenue * 100).round(1)
     projects["budget_utilization_pct"] = (projects["labor_cost_eur"] / budget * 100).round(1)
 
-    shown = ["project_id", "client_id", "status", "net_revenue_eur", "labor_cost_eur",
-             "gross_margin_pct", "budget_utilization_pct"]
+    shown = [
+        "project_id",
+        "client_id",
+        "status",
+        "net_revenue_eur",
+        "labor_cost_eur",
+        "gross_margin_pct",
+        "budget_utilization_pct",
+    ]
     top, bottom = st.columns(2)
     top.markdown("**Top 10 projects by gross margin %**")
     top.dataframe(projects.nlargest(10, "gross_margin_pct")[shown], hide_index=True, **WIDE)
@@ -152,11 +165,18 @@ def render_finance() -> None:
     bottom.dataframe(projects.nsmallest(10, "gross_margin_pct")[shown], hide_index=True, **WIDE)
 
     over = int((projects["budget_utilization_pct"] > 100).sum())
-    st.markdown(f"**Budget burn** - {over} of {len(projects)} projects are over budget "
-                "(labor cost / budget in the selected months)")
+    st.markdown(
+        f"**Budget burn** - {over} of {len(projects)} projects are over budget "
+        "(labor cost / budget in the selected months)"
+    )
     burn = projects.nlargest(15, "budget_utilization_pct")
-    fig = px.bar(burn, x="project_id", y="budget_utilization_pct", color="status",
-                 title="Top 15 budget utilization (%)")
+    fig = px.bar(
+        burn,
+        x="project_id",
+        y="budget_utilization_pct",
+        color="status",
+        title="Top 15 budget utilization (%)",
+    )
     fig.add_hline(y=100, line_dash="dash")
     st.plotly_chart(fig, **WIDE)
 
@@ -166,14 +186,25 @@ def render_finance() -> None:
         "total_expense_eur"
     ].sum()
     left.plotly_chart(
-        px.bar(by_category, x="department", y="total_expense_eur", color="category",
-               title="Departmental expense breakdown (EUR)"),
+        px.bar(
+            by_category,
+            x="department",
+            y="total_expense_eur",
+            color="category",
+            title="Departmental expense breakdown (EUR)",
+        ),
         **WIDE,
     )
     utilization = dept.drop_duplicates(["department", "year_month"])
     right.plotly_chart(
-        px.line(utilization, x="year_month", y="billable_utilization_pct", color="department",
-                markers=True, title="Billable utilization by department (%)"),
+        px.line(
+            utilization,
+            x="year_month",
+            y="billable_utilization_pct",
+            color="department",
+            markers=True,
+            title="Billable utilization by department (%)",
+        ),
         **WIDE,
     )
 
@@ -221,8 +252,13 @@ def render_hr() -> None:
         [{"department": d, "enps": enps(g)} for d, g in current.groupby("department")]
     ).sort_values("enps")
     left.plotly_chart(
-        px.bar(by_dept, x="enps", y="department", orientation="h",
-               title="eNPS by department (Q01, -100..+100)"),
+        px.bar(
+            by_dept,
+            x="enps",
+            y="department",
+            orientation="h",
+            title="eNPS by department (Q01, -100..+100)",
+        ),
         **WIDE,
     )
     weights = current["respondent_count"]
@@ -236,8 +272,14 @@ def render_hr() -> None:
         ]
     ).sort_values("avg_score")
     right.plotly_chart(
-        px.bar(drivers, x="avg_score", y="driver", orientation="h", range_x=[1, 5],
-               title="Driver breakdown Q02-Q10 (average score, 1-5)"),
+        px.bar(
+            drivers,
+            x="avg_score",
+            y="driver",
+            orientation="h",
+            range_x=[1, 5],
+            title="Driver breakdown Q02-Q10 (average score, 1-5)",
+        ),
         **WIDE,
     )
 
@@ -250,8 +292,12 @@ def render_hr() -> None:
         grouped["voluntary"] = grouped["voluntary_leavers"] / grouped["headcount"] * 100
         grouped["involuntary"] = grouped["involuntary_leavers"] / grouped["headcount"] * 100
         column.plotly_chart(
-            px.bar(grouped, x=dimension, y=["voluntary", "involuntary"],
-                   title=f"Attrition rate by {dimension} (%)"),
+            px.bar(
+                grouped,
+                x=dimension,
+                y=["voluntary", "involuntary"],
+                title=f"Attrition rate by {dimension} (%)",
+            ),
             **WIDE,
         )
     features = load_table("churn_features")
@@ -263,13 +309,20 @@ def render_hr() -> None:
             bins=[0, 0.9, 0.95, 1.05, 1.1, 10],
             labels=["< 0.90", "0.90-0.95", "0.95-1.05", "1.05-1.10", "> 1.10"],
         )
-        by_bucket = features.groupby(buckets, observed=True).agg(
-            employees=("emp_id", "count"), churn_rate=("churned_within_quarter", "mean")
-        ).reset_index()
+        by_bucket = (
+            features.groupby(buckets, observed=True)
+            .agg(employees=("emp_id", "count"), churn_rate=("churned_within_quarter", "mean"))
+            .reset_index()
+        )
         by_bucket["churn_rate"] = by_bucket["churn_rate"] * 100
         right.plotly_chart(
-            px.bar(by_bucket, x="compa_ratio", y="churn_rate", hover_data=["employees"],
-                   title="Churn within a quarter by compa_ratio bucket (%, Wave 1 cut)"),
+            px.bar(
+                by_bucket,
+                x="compa_ratio",
+                y="churn_rate",
+                hover_data=["employees"],
+                title="Churn within a quarter by compa_ratio bucket (%, Wave 1 cut)",
+            ),
             **WIDE,
         )
 
@@ -299,6 +352,7 @@ def render_hr() -> None:
     )
     st.dataframe(view.round({"avg_score": 2}), hide_index=True, **WIDE)
 
+
 def render_churn_model() -> None:
     """Bonus: cross-validated Spark MLlib churn model (`spark_jobs/ml/train_churn_model.py`)."""
     metrics, ranked = load_table("ml_metrics"), load_table("ml_importance")
@@ -326,8 +380,14 @@ def render_churn_model() -> None:
         effects = {1: "raises churn risk", -1: "lowers churn risk"}
         top["effect"] = top["direction"].map(effects).fillna("not signed (forest)")
         st.plotly_chart(
-            px.bar(top.sort_values("importance"), x="importance", y="feature", color="effect",
-                   orientation="h", title=f"Top 10 feature importances - {model}"),
+            px.bar(
+                top.sort_values("importance"),
+                x="importance",
+                y="feature",
+                color="effect",
+                orientation="h",
+                title=f"Top 10 feature importances - {model}",
+            ),
             **WIDE,
         )
 
@@ -366,18 +426,30 @@ def render_crm() -> None:
     left, right = st.columns(2)
     volume = ev.groupby(["client_tier", "event_type"], as_index=False)["event_count"].sum()
     left.plotly_chart(
-        px.bar(volume, x="client_tier", y="event_count", color="event_type",
-               title="Event volume by client tier and event type"),
+        px.bar(
+            volume,
+            x="client_tier",
+            y="event_count",
+            color="event_type",
+            title="Event volume by client tier and event type",
+        ),
         **WIDE,
     )
-    daily = ev.groupby("event_date").apply(
-        lambda g: pct(g.loc[g["client_id"] == "VIP_CORP_001", "event_count"].sum(),
-                      g["event_count"].sum()),
-        include_groups=False,
-    ).rename("vip_share_pct").reset_index()
+    daily = (
+        ev.groupby("event_date")
+        .apply(
+            lambda g: pct(
+                g.loc[g["client_id"] == "VIP_CORP_001", "event_count"].sum(), g["event_count"].sum()
+            ),
+            include_groups=False,
+        )
+        .rename("vip_share_pct")
+        .reset_index()
+    )
     right.plotly_chart(
-        px.line(daily, x="event_date", y="vip_share_pct",
-                title="VIP_CORP_001 share of daily events (%)"),
+        px.line(
+            daily, x="event_date", y="vip_share_pct", title="VIP_CORP_001 share of daily events (%)"
+        ),
         **WIDE,
     )
 
@@ -390,14 +462,24 @@ def render_crm() -> None:
         weekly_latency["latency_x_calls"] / weekly_latency["event_count"]
     )
     left.plotly_chart(
-        px.line(weekly_latency, x="week", y="avg_latency_ms", color="client_tier",
-                title="Weekly average API latency (ms)"),
+        px.line(
+            weekly_latency,
+            x="week",
+            y="avg_latency_ms",
+            color="client_tier",
+            title="Weekly average API latency (ms)",
+        ),
         **WIDE,
     )
     tickets = ev.groupby(["week", "client_tier"], as_index=False)["critical_ticket_count"].sum()
     right.plotly_chart(
-        px.line(tickets, x="week", y="critical_ticket_count", color="client_tier",
-                title="Weekly critical support tickets"),
+        px.line(
+            tickets,
+            x="week",
+            y="critical_ticket_count",
+            color="client_tier",
+            title="Weekly critical support tickets",
+        ),
         **WIDE,
     )
 
@@ -423,8 +505,14 @@ def render_dq() -> None:
 
     history = dq.groupby(["batch_date", "status"], as_index=False).size()
     st.plotly_chart(
-        px.bar(history, x="batch_date", y="size", color="status",
-               color_discrete_map=STATUS_COLORS, title="PASS / WARN / FAIL run history"),
+        px.bar(
+            history,
+            x="batch_date",
+            y="size",
+            color="status",
+            color_discrete_map=STATUS_COLORS,
+            title="PASS / WARN / FAIL run history",
+        ),
         **WIDE,
     )
 
@@ -432,9 +520,15 @@ def render_dq() -> None:
     breakdown = issues.groupby(["table_name", "check_name", "status"], as_index=False).size()
     breakdown["rule"] = breakdown["table_name"] + " :: " + breakdown["check_name"]
     st.plotly_chart(
-        px.bar(breakdown.sort_values("size"), x="size", y="rule", color="status",
-               orientation="h", color_discrete_map=STATUS_COLORS,
-               title="Non-passing checks by rule & table (number of batch dates)"),
+        px.bar(
+            breakdown.sort_values("size"),
+            x="size",
+            y="rule",
+            color="status",
+            orientation="h",
+            color_discrete_map=STATUS_COLORS,
+            title="Non-passing checks by rule & table (number of batch dates)",
+        ),
         **WIDE,
     )
 
@@ -455,8 +549,12 @@ def render_dq() -> None:
         daily["quarantine_pct"] = daily["quarantined"] / daily["ingested"] * 100
         left, right = st.columns([3, 2])
         left.plotly_chart(
-            px.line(daily.sort_values("batch_date"), x="batch_date",
-                    y=["ingested", "quarantined"], title=f"{table}: Bronze rows vs. quarantined"),
+            px.line(
+                daily.sort_values("batch_date"),
+                x="batch_date",
+                y=["ingested", "quarantined"],
+                title=f"{table}: Bronze rows vs. quarantined",
+            ),
             **WIDE,
         )
         reasons = load(
@@ -465,8 +563,13 @@ def render_dq() -> None:
             q=QUARANTINE_TABLES[table],
         )
         right.plotly_chart(
-            px.bar(reasons, x="row_count", y="reason", orientation="h",
-                   title=f"{table}: quarantine reasons"),
+            px.bar(
+                reasons,
+                x="row_count",
+                y="reason",
+                orientation="h",
+                title=f"{table}: quarantine reasons",
+            ),
             **WIDE,
         )
 
@@ -493,8 +596,9 @@ def render_overview() -> None:
 
 
 def main() -> None:
-    st.set_page_config(page_title="CorpTech Lakehouse Analytics", page_icon=":bar_chart:",
-                       layout="wide")
+    st.set_page_config(
+        page_title="CorpTech Lakehouse Analytics", page_icon=":bar_chart:", layout="wide"
+    )
     st.title("CorpTech Consulting - Enterprise Lakehouse")
     st.caption("Streamlit + DuckDB `delta_scan` over Gold marts and `dq_audit_results`.")
 
@@ -511,8 +615,15 @@ def main() -> None:
             st.cache_data.clear()
             st.rerun()
 
-    tabs = st.tabs(["Overview", "1. Finance & Profitability", "2. HR, Attrition & eNPS",
-                    "3. CRM Engagement", "4. Pipeline & DQ Health"])
+    tabs = st.tabs(
+        [
+            "Overview",
+            "1. Finance & Profitability",
+            "2. HR, Attrition & eNPS",
+            "3. CRM Engagement",
+            "4. Pipeline & DQ Health",
+        ]
+    )
     renderers = (render_overview, render_finance, render_hr, render_crm, render_dq)
     for tab, render in zip(tabs, renderers):
         with tab:

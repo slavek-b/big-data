@@ -36,6 +36,7 @@ def _on_task_failure(context: dict) -> None:
         exc,
     )
 
+
 def _landing_files_ready(batch_date: str) -> bool:
     """PythonSensor callable: True once every mandatory Landing file of the batch exists."""
     from spark_jobs.common.landing import missing_files  # lazy: keeps DAG parsing light
@@ -101,7 +102,6 @@ with DAG(
         transform_clients = spark_task(
             "transform_clients", "silver/transform_clients.py", with_run_id=True
         )
-        # TODO: Replace placeholders with actual Silver PySpark tasks.
         transform_employees_scd2 = spark_task(
             "transform_employees_scd2", "silver/transform_employees_scd2.py", with_run_id=True
         )
@@ -138,7 +138,6 @@ with DAG(
     dq_silver_gate = spark_task("dq_silver_gate", "dq_gate.py --layer silver")
 
     with TaskGroup(group_id="gold_marts") as gold_marts:
-        # TODO: Replace placeholders with parallel Gold mart PySpark tasks.
         gold_project_profitability = spark_task(
             "gold_project_profitability", "gold/build_project_profitability.py", with_run_id=True
         )

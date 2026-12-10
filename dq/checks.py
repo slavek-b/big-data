@@ -243,6 +243,7 @@ def check_quarantine_ratio(
         severity=severity,
     )
 
+
 def check_expected_schema(
     df: DataFrame,
     expected: Mapping[str, str],

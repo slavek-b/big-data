@@ -95,9 +95,7 @@ def snapshot_population(employees: DataFrame, snapshot: str) -> DataFrame:
         .withColumn(
             "months_since_promotion",
             F.round(
-                F.months_between(
-                    "snapshot_date", F.coalesce("last_promotion_date", "hire_date")
-                ),
+                F.months_between("snapshot_date", F.coalesce("last_promotion_date", "hire_date")),
                 1,
             ),
         )
