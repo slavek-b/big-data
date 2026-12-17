@@ -57,11 +57,12 @@ def write_marker(lakehouse_root: str | None, payload: dict) -> Path:
     marker = Path(get_lakehouse_root(lakehouse_root)) / MARKER
     if not marker.parent.exists():  # created by whichever container user runs first
         marker.parent.mkdir(parents=True)
-        os.chmod(marker.parent, 0o777)
+        # spark (uid 185) and airflow (uid 50000) both rewrite the marker, so the
+        # directory must be world-writable; it only ever holds this one JSON file.
+        os.chmod(marker.parent, 0o777)  # nosemgrep
     tmp = marker.with_suffix(".tmp")
     tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    os.chmod(tmp, 0o666)
-    tmp.replace(marker)
+    tmp.replace(marker)  # rename needs only directory write access; file stays 0644
     return marker
 
 
